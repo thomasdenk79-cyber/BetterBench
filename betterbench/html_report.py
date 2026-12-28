@@ -354,6 +354,9 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
               _spread(dp, ddom), _fmt(r["decode_iqr"]),
               _fmt((r["decode_cv"] or 0) * 100, 1, "%")]
              for r, dp in zip(rows, dpass)]))
+        out.append("<p><em>decode weighted = token-weighted decode, "
+                   "Σ(tokens−1)/Σ(decode wall) over runs with a decode wall and "
+                   "&gt;1 token (same definition as per-run decode).</em></p>")
     elif rows:
         out.append(_table(
             "Single-stream, batch = 1",
@@ -367,6 +370,9 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
               _fmt(r["decode_weighted"]), _spread(dp, ddom), _fmt(r["decode_iqr"]),
               _fmt((r["decode_cv"] or 0) * 100, 1, "%")]
              for r, dp in zip(rows, dpass)]))
+        out.append("<p><em>decode weighted = token-weighted decode, "
+                   "Σ(tokens−1)/Σ(decode wall) over runs with a decode wall and "
+                   "&gt;1 token (same definition as per-run decode).</em></p>")
     if conc:
         if any(c["multiturn"] for c in conc):
             # Multiturn mode: level counts simultaneous sessions, req counts

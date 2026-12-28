@@ -279,7 +279,6 @@ def test_html_parity_weighted_decode_and_prefill_cache_columns():
              "ttft_p99_ok": False, "itl_low1": 5.0, "itl_med": 6.0,
              "itl_high99": 9.0, "tail_ok": False, "decode_med": 90.0,
              "decode_weighted": 111.8, "decode_iqr": 4.0, "decode_cv": 0.04}]
-    assert True
     pre = [{"target_depth": 8000, "skipped": False, "prompt_tokens_med": 8000,
             "ttft_p50": 40.0, "pp_low1": 190.0, "pp_med": 200.0, "pp_p99": 210.0,
             "pp_n": 1, "cached_share_med": 0.9875, "cacheable": False,

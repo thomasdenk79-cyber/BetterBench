@@ -582,7 +582,10 @@ def render_markdown(results: dict) -> str:
                      "update arrive together. **update "
                      "p50/p99** is the measured wall-clock gap between updates "
                      "(p99 is the stutter); **tok/update** is how many tokens land "
-                     "per update. TTFT in ms; decode = per-run tok/s.\n")
+                     "per update. TTFT in ms; decode (med) = median per-run tok/s; "
+                     "**decode (wght)** = token-weighted decode, "
+                     "Σ(tokens−1)/Σ(decode wall) over runs with a decode wall and "
+                     ">1 token (same definition as per-run decode).\n")
             L.append("| category | passes | TTFT p50 | TTFT p99 | update p50 (ms) | update p99 (ms) | tok/update | decode t/s (med) | decode t/s (wght) | ±IQR | CV |")
             L.append("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
             for r in rows:
@@ -596,7 +599,10 @@ def render_markdown(results: dict) -> str:
             L.append("ITL columns are tokens/sec: **1% low** = slowest tokens (stutter), "
                      "**median**, **99% high** = fastest. This server delivers one token "
                      "per update, so the update gap *is* the inter-token latency. "
-                     "TTFT in ms; decode = per-run tok/s.\n")
+                     "TTFT in ms; decode (med) = median per-run tok/s; "
+                     "**decode (wght)** = token-weighted decode, "
+                     "Σ(tokens−1)/Σ(decode wall) over runs with a decode wall and "
+                     ">1 token (same definition as per-run decode).\n")
             L.append("| category | passes | TTFT p50 | TTFT p99 | ITL 1% low | ITL median | ITL 99% high | decode t/s (med) | decode t/s (wght) | ±IQR | CV |")
             L.append("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
             for r in rows:
@@ -800,6 +806,15 @@ def render_ab_markdown(ab: dict) -> str:
     effort = (ab.get("config") or {}).get("reasoning_effort")
     if effort is not None:
         L.append(f"- **requested reasoning effort**: {effort}")
+    temps = sorted({float(x) for x in ab.get("temperatures") or []})
+    if temps:
+        L.append("- **per-prompt temperatures**: " + ", ".join(str(x) for x in temps))
+    srcs = ab.get("token_sources") or []
+    if srcs:
+        from collections import Counter
+        counts = Counter(srcs)
+        L.append("- **token sources**: " + ", ".join(
+            f"{k}={v}" for k, v in sorted(counts.items())))
     mde = ab.get("target_mde_pct", 1.0)
     L.append(f"- paired CV of decode diff: {ab['paired_cv']*100:.2f}%  ·  "
              f"pairs needed for {mde}% MDE: ~{ab['pairs_needed_for_mde']}\n")

@@ -322,6 +322,7 @@
 <tr><td>code</td><td>1</td><td>50.0</td><td>50.0<span class="thin" title="under-sampled percentile — see the note below the tables">†</span></td><td>20.0</td><td>20.0<span class="thin" title="under-sampled percentile — see the note below the tables">†</span></td><td>1.00</td><td>100.0</td><td>—</td><td><svg class="spark" viewBox="0 0 96 14" width="96" height="14" role="img" aria-label="1 pass: min 100.0, median 100.0, max 100.0 t/s"><title>1 pass: min 100.0, median 100.0, max 100.0 t/s</title><circle class="sp-dot" cx="48.0" cy="7" r="1.9"/><line class="sp-med" x1="48.0" x2="48.0" y1="1.5" y2="12.5"/></svg></td><td>0.0</td><td>0.0%</td></tr>
         </tbody>
       </table>
+<p><em>decode weighted = token-weighted decode, Σ(tokens−1)/Σ(decode wall) over runs with a decode wall and &gt;1 token (same definition as per-run decode).</em></p>
       <table>
         <caption>Concurrency sweep</caption>
         <thead><tr><th>level</th><th>ok/req</th><th>end-to-end t/s</th><th>decode t/s (weighted)</th><th>TTFT p50</th><th>TTFT p99</th><th>per-req decode med</th><th>per-req spread</th></tr></thead>

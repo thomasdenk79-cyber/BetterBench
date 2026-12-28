@@ -21,9 +21,9 @@ Example:
 
 ```bash
 python3 -m betterbench.cli run --no-update-check \
-  --endpoint http://127.0.0.1:8080/v1 --model 'Hy4.1-flash NVFP4' \
+  --endpoint http://127.0.0.1:8080/v1 --model '<your-model>' \
   --corpus config/basalt-bench-corpus --config config/bb-basalt-bench-fixtures.json \
-  --no-html --out /tmp/opencode/bb-basalt-fixtures-hy41.json
+  --no-html --out results-basalt-fixtures.json
 ```
 
 ## Remaining caveats (still not identical to basalt-bench)

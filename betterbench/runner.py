@@ -47,11 +47,13 @@ def _prompt_temp(cfg: Config, p: Prompt) -> float:
 
 
 def _effective_tokens(r) -> int:
-    """The client's token definition (completion_tokens or n_chunks), so the
-    weighted aggregates aggregate exactly the population per-run decode_tps
-    was computed on — including fallback runs and zero-token usage records."""
-    return (getattr(r, "completion_tokens", None)
-            or getattr(r, "n_chunks", None) or 0)
+    """Validated token count: a positive int completion_tokens, else the
+    chunk count. Bool/string usage values never reach the aggregates."""
+    ct = getattr(r, "completion_tokens", None)
+    if isinstance(ct, int) and not isinstance(ct, bool) and ct > 0:
+        return ct
+    n = getattr(r, "n_chunks", None)
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
 
 
 async def _one(endpoint: str, model: str, p: Prompt, cfg: Config,
@@ -220,6 +222,8 @@ async def concurrency_sweep(endpoint: str, model: str,
             row.update({
                 "sessions": level,
                 "sessions_ok": sessions_ok,
+                "seed_cached_tokens": [r.cached_tokens for r in seeds
+                                       if r.ok and r.cached_tokens is not None],
                 "seed_ttft_ms": [r.ttft_ms for r in seeds
                                  if r.ok and r.ttft_ms],
                 "replay_ttft_ms": [r.ttft_ms for r in replays

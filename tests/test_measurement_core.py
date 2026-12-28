@@ -584,3 +584,31 @@ def test_schema_json_conditional_gen3_and_enum_equality():
     assert "pattern" not in doc["properties"]["env"]["properties"]["corpus_hash"] \
         or "anyOf" in doc["properties"]["env"]["properties"]["corpus_hash"]
     assert "allOf" in doc
+
+
+def test_invalid_usage_counts_never_reach_aggregates():
+    """Bool/string usage counts fall back to chunk counts in every aggregate
+    path (no phantom 1-token run, no crash)."""
+    from betterbench.report import _category_row, cache_hits_by_phase
+    recs = [
+        {"ok": True, "token_source": "local_fallback", "completion_tokens": True,
+         "n_chunks": 101, "decode_wall_ms": 1000.0},
+        {"ok": True, "token_source": "local_fallback", "completion_tokens": "85",
+         "n_chunks": 101, "decode_wall_ms": 1000.0},
+    ]
+    row = _category_row("chat", recs)
+    assert row["decode_weighted"] == 100.0, row["decode_weighted"]
+    assert row["tokens"] == 202
+    mt = {"concurrency": [{"level": 2, "replay_ttft_ms": [10.0],
+                           "seed_cached_tokens": [500],
+                           "cached_tokens": [900, 900]}]}
+    assert cache_hits_by_phase(mt)["concurrency"] == 1
+
+
+def test_reasoning_only_run_counts_as_never_answered():
+    from betterbench.report import reasoning_rows
+    recs = [{"ok": True, "reasoning_source": "channel",
+             "reasoning_tokens_est": 300, "answer_tokens_est": 0,
+             "ttfa_ms": None, "truncated_in_reasoning": False}]
+    row = reasoning_rows({"single_stream": {"chat": recs}})[0]
+    assert row["never_answered"] == 1

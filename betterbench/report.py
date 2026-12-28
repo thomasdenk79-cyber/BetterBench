@@ -54,7 +54,10 @@ def run_chunking(r: dict) -> str:
     deliveries — is judged by exactly the same rule as a fresh one. The stored
     flag is only a fallback for a record that has no usage counts at all.
     """
-    comp, n = r.get("completion_tokens"), run_deliveries(r)
+    _ct = r.get("completion_tokens")
+    comp = (_ct if isinstance(_ct, int) and not isinstance(_ct, bool)
+            and _ct > 0 else None)
+    n = run_deliveries(r)
     if comp and n:
         return classify_chunking(comp, n)[0]
     if r.get("chunk_token_mismatch"):
@@ -67,12 +70,23 @@ def run_is_batched(r: dict) -> bool:
     return run_chunking(r) == "batched"
 
 
+def _valid_tokens(r: dict) -> int:
+    """Validated token count for aggregates: positive-int completion_tokens,
+    else the chunk count. Bool/string usage values are ignored, never
+    counted as one token or crashed on."""
+    ct = r.get("completion_tokens")
+    if isinstance(ct, int) and not isinstance(ct, bool) and ct > 0:
+        return ct
+    n = r.get("n_chunks")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+
+
 def _collect(recs: list[dict]):
     ok = [r for r in recs if r.get("ok")]
     ttft = [r["ttft_ms"] for r in ok if r.get("ttft_ms")]
     dtps = [r["decode_tps"] for r in ok if r.get("decode_tps")]
     gaps = [x for r in ok for x in run_delivery_gaps(r)]
-    comp = [(r.get("completion_tokens") or r.get("n_chunks") or 0) for r in ok]
+    comp = [_valid_tokens(r) for r in ok]
     chunks = [run_deliveries(r) for r in ok]
     batched = sum(1 for r in ok if run_is_batched(r))
     return ttft, dtps, gaps, comp, chunks, batched
@@ -105,7 +119,7 @@ def _category_row(cat: str, recs: list[dict]) -> dict:
     # across the category". Mirroring the client expression keeps a
     # zero-token usage record with chunks in both populations.
     def _eff_tokens(r):
-        return r.get("completion_tokens") or r.get("n_chunks") or 0
+        return _valid_tokens(r)
     # Same population and token definition as per-run decode_tps
     # ((tokens - 1) / decode_wall): eligible runs have a decode wall and more
     # than one token; the first token belongs to TTFT.
@@ -179,7 +193,8 @@ def reasoning_rows(results: dict) -> list[dict]:
         answered = [r for r in ok if r.get("ttfa_ms") is not None]
         never = sum(1 for r in ok if r.get("truncated_in_reasoning")
                     or (r.get("reasoning_source") == "unknown"
-                        and r.get("ttfa_ms") is None))
+                        and r.get("ttfa_ms") is None)
+                    or (_split(r) is not None and _split(r)[1] == 0))
         r_tok = sum(_split(r)[0] for r in known)
         tot_tok = r_tok + sum(_split(r)[1] for r in known)
         enough = len(known) >= SPLIT_MIN_RUNS and (
@@ -470,10 +485,14 @@ def cache_hits_by_phase(results: dict) -> dict[str, int]:
     out["prefill"] = sum(1 for d in results.get("prefill", [])
                          for c in d.get("cached_tokens", []) if c)
     # Multiturn replay hits are the designed measurement, not an unexpected
-    # cold-cache violation; they stay visible in the replay statistics.
-    out["concurrency"] = sum(1 for row in results.get("concurrency", [])
-                             if "replay_ttft_ms" not in row
-                             for c in row.get("cached_tokens", []) if c)
+    # cold-cache violation; seed-turn hits still count as unexpected.
+    conc = 0
+    for row in results.get("concurrency", []):
+        if "replay_ttft_ms" in row:
+            conc += sum(1 for c in row.get("seed_cached_tokens", []) if c)
+        else:
+            conc += sum(1 for c in row.get("cached_tokens", []) if c)
+    out["concurrency"] = conc
     return out
 
 

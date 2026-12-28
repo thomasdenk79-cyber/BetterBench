@@ -381,3 +381,40 @@ def test_paired_ab_uses_per_prompt_temperature(monkeypatch):
     asyncio.run(runner.paired_ab("http://a/v1", "http://b/v1", "m", corpus,
                                  Config(temperature=0.7), log=lambda *a: None))
     assert seen == [0.6, 0.6, 0.0, 0.0] or set(seen) == {0.0, 0.6}, seen
+
+
+def test_schema2_requires_measurement_even_without_single_stream():
+    from betterbench.schema_check import validate_results
+    base = {"schema": 2, "betterbench_version": "26.12.2.2",
+            "corpus_version": "1.0", "config": {},
+            "env": {"endpoint": "http://x/v1", "model": "m",
+                    "timestamp": "2026-12-28T00:00:00Z",
+                    "host": "h", "hardware_source": "client_local",
+                    "revision": "a" * 40, "corpus_hash": "b" * 64}}
+    prefill_only = {**base, "prefill": [{"target_depth": 2000}]}
+    assert any("measurement block missing" in x for x in validate_results(prefill_only))
+    with_m = {**prefill_only, "measurement": {"timing": "client_http_stream",
+              "tokenization": "server_usage", "token_source_runs": {"server_usage": 1},
+              "comparability_caveat": "caveat"}}
+    assert validate_results(with_m) == []
+    legacy = {"schema": 1, "corpus_version": "1.0", "prefill": [{"target_depth": 2000}]}
+    assert not any("measurement block missing" in x for x in validate_results(legacy))
+
+
+def test_run_result_records_per_prompt_temperature(monkeypatch):
+    import asyncio
+    from betterbench import runner
+    from betterbench.client import RunResult
+    from betterbench.config import Config
+    from betterbench.corpus import Prompt
+
+    async def fake(endpoint, model, msgs, **kw):
+        return RunResult(ok=True, category="struct", prompt_id="s",
+                         ttft_ms=1.0, prompt_tokens=10, completion_tokens=1)
+
+    monkeypatch.setattr(runner, "stream_chat", fake)
+    p = Prompt("s", "struct", "short", "long", 8192,
+               [{"role": "user", "content": "b"}], 0.0)
+    r = asyncio.run(runner._one("http://x/v1", "m", p, Config(temperature=0.6),
+                                __import__("random").Random()))
+    assert r.temperature == 0.0

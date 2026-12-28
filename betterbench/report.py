@@ -274,6 +274,18 @@ def concurrency_rows(results: dict) -> list[dict]:
     return rows
 
 
+def temperature_overrides(results: dict, cfg: dict) -> list[float]:
+    """Distinct per-prompt temperatures recorded on single-stream runs that
+    differ from the run-level sampling label (e.g. basalt-bench fixtures)."""
+    temps = sorted({float(r["temperature"])
+                    for recs in results.get("single_stream", {}).values()
+                    for r in recs if r.get("temperature") is not None})
+    run_temp = 0.0 if cfg.get("greedy") else cfg.get("temperature")
+    if run_temp is not None and set(temps) <= {float(run_temp)}:
+        return []
+    return temps
+
+
 def prefill_cache_state(cfg: dict) -> str:
     """'warm' | 'cold' | 'legacy': how a prefill sweep was sent, based only on
     what the envelope proves. Pre-P3 runs had no `prefill_cacheable` field and
@@ -482,6 +494,10 @@ def render_markdown(results: dict) -> str:
              f"`{fp.get('model','?')}`  ·  **host**: {fp.get('host','?')}")
     bits = [f"- **corpus**: v{results.get('corpus_version','?')}",
             f"**sampling**: {'greedy' if cfg.get('greedy') else 'temp '+str(cfg.get('temperature'))}"]
+    overrides = temperature_overrides(results, cfg)
+    if overrides:
+        bits.append("**per-prompt temperature overrides**: " +
+                    ", ".join(str(t) for t in overrides))
     if cfg.get("reasoning_effort") is not None:
         bits.append(f"**requested reasoning effort**: {cfg['reasoning_effort']}")
     # passes/cat describes the single-stream phase; on a prefill- or
@@ -671,12 +687,17 @@ def render_markdown(results: dict) -> str:
                      f"{_gate(d['pp_p99'], d['pp_tail_ok'])} | {share_txt} |")
         if hot:
             depths = ", ".join(f"~{d}" for d, _ in hot)
+            if prefill_cache_state(cfg) == "legacy":
+                nonce_txt = ("Those legacy passes may have sent byte-identical "
+                             "prompts (no per-pass nonce was recorded).")
+            else:
+                nonce_txt = ("Each pass should already carry a fresh nonce (only "
+                             "`--prefill-cacheable` sends a cacheable prompt); a "
+                             "persistent KV tier (RAM/SSD) can still serve a warm "
+                             "prefix across passes.")
             L.append(f"\n*⚠️ At {depths} tokens the server reported ≥50% of prompt "
                      f"tokens as prefix-cache hits: those rows measure cache reuse, "
-                     f"not prompt processing. Each pass should already carry a fresh "
-                     f"nonce (only `--prefill-cacheable` sends a cacheable prompt); "
-                     f"a persistent KV tier (RAM/SSD) can still serve a warm prefix "
-                     f"across passes.*")
+                     f"not prompt processing. {nonce_txt}*")
         skipped = [str(d["target_depth"]) for d in prefill if d.get("skipped")]
         if skipped:
             ctx = results.get("env", {}).get("max_model_len")

@@ -16,7 +16,7 @@ import statistics
 from datetime import datetime
 
 from . import __version__
-from .report import (DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
+from .report import (temperature_overrides,DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
                      combined_score, concurrency_rows, has_reasoning_evidence,
                      phases_present, prefill_cache_state, prefill_rows,
                      provenance_warnings, reasoning_rows, report_is_batched,
@@ -89,6 +89,9 @@ def _header(results, cfg, env, data=None) -> str:
         chips.append(_chip(_esc(pre)))
     if cfg.get("greedy") or cfg.get("temperature") is not None:
         chips.insert(2, _chip(_esc(sampling)))
+    if temperature_overrides(results, cfg):
+        chips.append(_chip("per-prompt temperature overrides: " +
+                           ", ".join(str(t) for t in temperature_overrides(results, cfg))))
     if cfg.get("reasoning_effort") is not None:
         chips.insert(-1, _chip(f"requested reasoning effort: {_esc(cfg['reasoning_effort'])}"))
     hits = cache_hits(results)

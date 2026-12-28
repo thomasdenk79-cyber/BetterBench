@@ -193,3 +193,26 @@ def test_legacy_equal_length_lists_do_not_prove_alignment():
                                       "cached_tokens": [7900],
                                       "ttft_ms": [40, 41], "pp_tps": [200, 200]}]})
     assert rows[0]["cached_share_med"] is None
+
+
+def test_legacy_cache_warning_does_not_claim_fresh_nonce():
+    from betterbench.report import render_markdown
+    legacy = render_markdown({"corpus_version": "1",
+                              "config": {"unique_nonce": False},
+                              "prefill": [{"target_depth": 8000,
+                                           "prompt_tokens": [8000],
+                                           "cached_tokens": [7900],
+                                           "cached_share": [0.9875],
+                                           "ttft_ms": [40], "pp_tps": [200]}]})
+    assert "may have sent byte-identical prompts" in legacy
+    assert "Each pass should already carry a fresh nonce" not in legacy
+
+
+def test_sampling_header_exposes_per_prompt_temperature_overrides():
+    from betterbench.report import render_markdown
+    md = render_markdown({"corpus_version": "1",
+                          "config": {"unique_nonce": True, "temperature": 0.6},
+                          "single_stream": {"conv": [{"ok": True, "temperature": 0.6}],
+                                            "struct": [{"ok": True, "temperature": 0.0}]}})
+    assert "per-prompt temperature overrides" in md
+    assert "0.0" in md

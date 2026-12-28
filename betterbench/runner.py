@@ -48,13 +48,16 @@ def _effective_tokens(r) -> int:
 async def _one(endpoint: str, model: str, p: Prompt, cfg: Config,
                rng: random.Random, api_key: str | None = None) -> RunResult:
     msgs = with_nonce(p.messages, nonce(rng)) if cfg.unique_nonce else p.messages
-    return await stream_chat(
+    temp = p.temperature if p.temperature is not None else cfg.effective_temp()
+    res = await stream_chat(
         endpoint, model, msgs,
         max_tokens=p.max_tokens,
-        temperature=p.temperature if p.temperature is not None else cfg.effective_temp(),
+        temperature=temp,
         top_p=cfg.top_p, top_k=cfg.top_k, seed=cfg.seed,
         category=p.category, prompt_id=p.id, timeout=cfg.timeout_s,
         api_key=api_key, extra_body=_extra_body(cfg))
+    res.temperature = temp
+    return res
 
 
 # --------------------------------------------------------------------------- #

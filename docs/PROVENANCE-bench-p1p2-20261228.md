@@ -28,7 +28,7 @@ the cold-per-pass nonce makes that failure visible in the report.
 
 ## Validation
 
-- `pytest -q`: 242 passed, including golden HTML, schema, legacy-envelope
+- `pytest -q`: 248 passed, including golden HTML, schema, legacy-envelope
   compatibility, cold-prefill wiring and measurement-block tests.
 - Real-server smoke on Qwen4-35B-A3B (`--no-unique-nonce`): 0% prefix-cache
   hits at every prefill depth (2k/8k/16k/32k/64k), TTFT 675 ms at 1527 tokens

@@ -25,7 +25,7 @@ import numpy as np
 
 from .html_report import _pretty_ts
 from .metrics import paired_compare
-from .report import (prefill_cache_state, combined_score, concurrency_rows, phases_present,
+from .report import (temperature_overrides,prefill_cache_state, combined_score, concurrency_rows, phases_present,
                      prefill_rows, report_is_batched, single_rows)
 
 
@@ -131,6 +131,9 @@ def run_manifest(e: RunEntry) -> dict:
              "corpus v" + str(res.get("corpus_version", "?"))]
     chips.append("greedy" if cfg.get("greedy")
                  else f"temp {cfg.get('temperature')}")
+    if temperature_overrides(res, cfg):
+        chips.append("per-prompt temperature overrides: " +
+                     ", ".join(str(t) for t in temperature_overrides(res, cfg)))
     if cfg.get("reasoning_effort") is not None:
         chips.append(f"requested reasoning effort: {cfg['reasoning_effort']}")
     if "unique_nonce" not in cfg:

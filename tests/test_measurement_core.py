@@ -319,3 +319,27 @@ def test_corpus_temperature_override_reaches_stream_chat(monkeypatch):
     asyncio.run(runner._one("http://x/v1", "m", prompts[2], Config(temperature=0.7),
                             __import__("random").Random()))
     assert seen == [(1200, 0.6), (8192, 0.0), (64, 0.7)]
+
+
+def test_legacy_sweep_rows_without_token_sources_count_as_unknown():
+    """Measured legacy rows without provenance must not disappear from the
+    measurement block; they make the headline unknown."""
+    results = {"single_stream": {"chat": [{"ok": True, "token_source": "server_usage"}]},
+               "prefill": [{"target_depth": 8000, "pp_tps": [20]}]}
+    m = build_measurement(results)
+    assert m["token_source_runs"].get("unknown") == 1
+    assert m["tokenization"] == "unknown"
+
+
+def test_fallback_runs_keep_chunk_tokens_in_weighted_decode():
+    """local_fallback runs have no server completion_tokens; their chunk count
+    is the token evidence and must stay in the token-weighted aggregate."""
+    from betterbench.report import _category_row
+    recs = [
+        {"ok": True, "token_source": "local_fallback", "n_chunks": 100,
+         "completion_tokens": None, "decode_wall_ms": 1000.0, "ttft_ms": 10.0},
+        {"ok": True, "token_source": "server_usage", "completion_tokens": 100,
+         "decode_wall_ms": 1000.0, "ttft_ms": 10.0},
+    ]
+    row = _category_row("chat", recs)
+    assert row["decode_weighted"] == 100.0, row["decode_weighted"]

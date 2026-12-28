@@ -37,6 +37,14 @@ def _extra_body(cfg: Config) -> dict | None:
     return body or None
 
 
+def _effective_tokens(r) -> int:
+    """Server completion_tokens when present; otherwise the local chunk count
+    of fallback runs, whose decode wall time still counts in the aggregate."""
+    if getattr(r, "token_source", None) == "local_fallback":
+        return getattr(r, "n_chunks", None) or 0
+    return getattr(r, "completion_tokens", None) or 0
+
+
 async def _one(endpoint: str, model: str, p: Prompt, cfg: Config,
                rng: random.Random, api_key: str | None = None) -> RunResult:
     msgs = with_nonce(p.messages, nonce(rng)) if cfg.unique_nonce else p.messages
@@ -152,7 +160,7 @@ async def concurrency_sweep(endpoint: str, model: str,
         await asyncio.gather(*(worker(i) for i in range(n_tasks)))
         wall = time.perf_counter() - t0
         ok = [r for r in recs if r.ok]
-        comp = sum((r.completion_tokens or 0) for r in ok)
+        comp = sum(_effective_tokens(r) for r in ok)
         # Two aggregates, deliberately separate (review R6): the token-weighted
         # decode rate sum(completion_tokens)/sum(decode_wall) — queueing and
         # inter-request pauses excluded, comparable across levels — and the

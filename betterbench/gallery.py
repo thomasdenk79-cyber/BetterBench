@@ -25,7 +25,7 @@ import numpy as np
 
 from .html_report import _pretty_ts
 from .metrics import paired_compare
-from .report import (combined_score, concurrency_rows, phases_present,
+from .report import (prefill_cache_state, combined_score, concurrency_rows, phases_present,
                      prefill_rows, report_is_batched, single_rows)
 
 
@@ -133,8 +133,16 @@ def run_manifest(e: RunEntry) -> dict:
                  else f"temp {cfg.get('temperature')}")
     if cfg.get("reasoning_effort") is not None:
         chips.append(f"requested reasoning effort: {cfg['reasoning_effort']}")
-    chips.append("cold prefix cache (nonce)" if cfg.get("unique_nonce")
-                 else "warm prefix cache")
+    if "unique_nonce" not in cfg:
+        chips.append("corpus prefix cache: unproven (legacy envelope)")
+    else:
+        chips.append("corpus prefix cache: cold (nonce)" if cfg.get("unique_nonce")
+                     else "corpus prefix cache: warm")
+    if res.get("prefill"):
+        chips.append({"warm": "prefill: warm (deliberately cacheable)",
+                      "cold": "prefill: cold (fresh nonce per pass)",
+                      "legacy": "prefill: legacy pre-P3 (warmth not provable)"
+                      }[prefill_cache_state(cfg)])
     if cfg.get("concurrency_multiturn"):
         chips.append("multiturn concurrency")
     notes = env.get("notes")
@@ -213,6 +221,12 @@ def mismatch_chips(a: dict, b: dict) -> list[str]:
         chips.append(
             f"concurrency: {'multiturn' if ma else 'single-shot'} vs "
             f"{'multiturn' if mb else 'single-shot'}")
+    for field, label in (("unique_nonce", "corpus nonce"),
+                         ("prefill_cacheable", "prefill cacheable")):
+        va = (a.get("config") or {}).get(field)
+        vb = (b.get("config") or {}).get(field)
+        if va != vb:
+            chips.append(f"{label}: {_or_dash(va)} vs {_or_dash(vb)}")
     ha = (a.get("env") or {}).get("host")
     hb = (b.get("env") or {}).get("host")
     if ha != hb:

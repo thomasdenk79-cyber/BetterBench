@@ -260,3 +260,14 @@ def test_footer_keeps_combined_weights_when_provenance_warns():
                    {"weights": {"code": 0.7, "prose": 0.3}})
     assert "Combined-score weights" in html and "code 0.7" in html
     assert "Provenance warning" in html
+
+
+def test_concurrency_table_shows_end_to_end_and_weighted_decode():
+    from betterbench.html_report import _tables
+    conc = [{"level": 1, "ok": 12, "requests": 12, "multiturn": False,
+             "end_to_end_tps": 50.7, "aggregate_decode_tps": 120.4,
+             "ttft_p50": 100.0, "ttft_p99": 150.0, "ttft_p99_ok": False,
+             "decode_med": 95.0}]
+    html = "".join(_tables([], conc, [], {}, cfg={"unique_nonce": True}))
+    assert "end-to-end t/s" in html and "decode t/s (weighted)" in html
+    assert "120.4" in html and "50.7" in html

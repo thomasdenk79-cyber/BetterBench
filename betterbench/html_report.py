@@ -18,8 +18,9 @@ from datetime import datetime
 from . import __version__
 from .report import (DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
                      combined_score, concurrency_rows, has_reasoning_evidence,
-                     phases_present, prefill_rows, provenance_warnings,
-                     reasoning_rows, report_is_batched, sample_gate,
+                     phases_present, prefill_cache_state, prefill_rows,
+                     provenance_warnings, reasoning_rows, report_is_batched,
+                     sample_gate,
                      single_rows, truncation_summary)
 
 
@@ -69,20 +70,22 @@ def _pretty_ts(raw: str) -> str:
 # --------------------------------------------------------------------------- #
 def _header(results, cfg, env, data=None) -> str:
     sampling = "greedy" if cfg.get("greedy") else f"temp {cfg.get('temperature')}"
-    cache = ("corpus prefix cache: cold (nonce)" if cfg.get("unique_nonce")
-             else "corpus prefix cache: warm")
+    if "unique_nonce" not in cfg:
+        cache = "corpus prefix cache: unproven (legacy envelope, no field)"
+    elif cfg.get("unique_nonce"):
+        cache = "corpus prefix cache: cold (nonce)"
+    else:
+        cache = "corpus prefix cache: warm"
     chips = [
         _chip(f'<code>{_esc(env.get("endpoint", "?"))}</code>'),
         _chip(f'corpus v{_esc(results.get("corpus_version", "?"))}'),
         _chip(_esc(cache)),
     ]
     if results.get("prefill"):
-        if cfg.get("prefill_cacheable"):
-            pre = "prefill: warm (deliberately cacheable)"
-        elif "prefill_cacheable" not in cfg:
-            pre = "prefill: legacy pre-P3 (warmth not provable)"
-        else:
-            pre = "prefill: cold (fresh nonce per pass)"
+        state = prefill_cache_state(cfg)
+        pre = {"warm": "prefill: warm (deliberately cacheable)",
+               "cold": "prefill: cold (fresh nonce per pass)",
+               "legacy": "prefill: legacy pre-P3 (warmth not provable)"}[state]
         chips.append(_chip(_esc(pre)))
     if cfg.get("greedy") or cfg.get("temperature") is not None:
         chips.insert(2, _chip(_esc(sampling)))
@@ -367,9 +370,11 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
             # seed turn is its own column (it queues behind other seeds).
             out.append(_table(
                 "Concurrency sweep · multiturn sessions (TTFT = replay turns)",
-                ["level", "ok/req", "aggregate t/s", "replay TTFT p50", "replay TTFT p99",
+                ["level", "ok/req", "end-to-end t/s", "decode t/s (weighted)",
+                 "replay TTFT p50", "replay TTFT p99",
                  "seed TTFT p50", "replay hit med", "per-req decode med", "per-req spread"],
-                [[c["level"], f"{c['ok']}/{c['requests']}", _fmt(c["aggregate_tps"]),
+                [[c["level"], f"{c['ok']}/{c['requests']}", _fmt(c["end_to_end_tps"]),
+                  _fmt(c["aggregate_decode_tps"]),
                   _fmt(c["ttft_p50"]), _gate(c["ttft_p99"], c["ttft_p99_ok"]),
                   _fmt(c["seed_ttft_p50"]),
                   f"{c['replay_hit_med'] * 100:.0f}%" if c["replay_hit_med"] is not None else "—",
@@ -378,9 +383,10 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
         else:
             out.append(_table(
                 "Concurrency sweep",
-                ["level", "ok/req", "aggregate t/s", "TTFT p50", "TTFT p99", "per-req decode med",
-                 "per-req spread"],
-                [[c["level"], f"{c['ok']}/{c['requests']}", _fmt(c["aggregate_tps"]),
+                ["level", "ok/req", "end-to-end t/s", "decode t/s (weighted)",
+                 "TTFT p50", "TTFT p99", "per-req decode med", "per-req spread"],
+                [[c["level"], f"{c['ok']}/{c['requests']}", _fmt(c["end_to_end_tps"]),
+                  _fmt(c["aggregate_decode_tps"]),
                   _fmt(c["ttft_p50"]), _gate(c["ttft_p99"], c["ttft_p99_ok"]),
                   _fmt(c["decode_med"]), _spread(cp, cdom, what="requests")]
                  for c, cp in zip(conc, cpass)]))
@@ -397,12 +403,9 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
                              _gate(d["pp_low1"], d["pp_tail_ok"]), _fmt(d["pp_med"]),
                              _gate(d["pp_p99"], d["pp_tail_ok"]),
                              _spread(pp, pdom, 0, what="samples")])
-        if cfg.get("prefill_cacheable"):
-            pre_title = "Prefill sweep · warm (deliberately cacheable)"
-        elif "prefill_cacheable" not in cfg:
-            pre_title = "Prefill sweep · legacy pre-P3 (warmth not provable)"
-        else:
-            pre_title = "Prefill sweep · cold prefix cache"
+        pre_title = {"warm": "Prefill sweep · warm (deliberately cacheable)",
+                     "legacy": "Prefill sweep · legacy pre-P3 (warmth not provable)",
+                     "cold": "Prefill sweep · cold prefix cache"}[prefill_cache_state(cfg)]
         out.append(_table(
             pre_title,
             ["target depth", "prompt tok med", "TTFT p50", "PP 1% low", "PP median", "PP 99% high",

@@ -102,8 +102,14 @@ def _category_row(cat: str, recs: list[dict]) -> dict:
     # over the runs that recorded both. Median-of-per-run-rates answers a
     # different question (typical run); this one answers "tokens per decode
     # second across the category" and is the headline the review asked for.
-    w_tok = sum((r.get("completion_tokens") or 0) for r in ok
-                if r.get("decode_wall_ms"))
+    # Fallback runs have no server completion_tokens: their local chunk count
+    # is the only token evidence, so it stays in the numerator together with
+    # their decode wall time instead of diluting the weighted rate.
+    def _eff_tokens(r):
+        if r.get("token_source") == "local_fallback":
+            return r.get("n_chunks") or 0
+        return r.get("completion_tokens") or 0
+    w_tok = sum(_eff_tokens(r) for r in ok if r.get("decode_wall_ms"))
     w_wall = sum(r["decode_wall_ms"] for r in ok if r.get("decode_wall_ms")) / 1000.0
     row = {
         # Sample counts behind each tail, so the reader (and the gate) can see
@@ -268,6 +274,20 @@ def concurrency_rows(results: dict) -> list[dict]:
     return rows
 
 
+def prefill_cache_state(cfg: dict) -> str:
+    """'warm' | 'cold' | 'legacy': how a prefill sweep was sent, based only on
+    what the envelope proves. Pre-P3 runs had no `prefill_cacheable` field and
+    followed `unique_nonce`; nonce=True already meant a fresh nonce per pass,
+    so those runs are cold, not legacy."""
+    if cfg.get("prefill_cacheable"):
+        return "warm"
+    if "prefill_cacheable" in cfg:
+        return "cold"
+    if cfg.get("unique_nonce") is True:
+        return "cold"
+    return "legacy"
+
+
 def prefill_rows(results: dict) -> list[dict]:
     """Per-depth prefill rows. Shared by the markdown and HTML reports."""
     rows = []
@@ -278,13 +298,11 @@ def prefill_rows(results: dict) -> list[dict]:
         pt = summarize(d.get("prompt_tokens", []))
         td = summarize(d.get("ttft_ms", []))
         pp = summarize(d.get("pp_tps", []), rate_like=True)
-        # Prefer the runner's per-run share (aligned by run). For old files that
-        # predate `cached_share`, zip only when both filtered series have the
-        # same length; otherwise leave the share unknown instead of mispairing.
-        shares = d.get("cached_share")
-        if shares is None:
-            ct, pt_list = d.get("cached_tokens", []), d.get("prompt_tokens", [])
-            shares = [c / p for c, p in zip(ct, pt_list) if p] if len(ct) == len(pt_list) else []
+        # Only the runner's per-run share is trustworthy. Equal length of two
+        # independently filtered lists does not prove per-run alignment (a
+        # single missing prompt or cached value shifts every pair), so legacy
+        # files without `cached_share` leave the share unknown.
+        shares = d.get("cached_share") or []
         sh = summarize(shares)
         rows.append({
             "target_depth": d["target_depth"], "skipped": False,
@@ -396,8 +414,16 @@ def build_measurement(results: dict) -> dict:
     # measurement block still says where the token counts came from.
     for key in ("prefill", "concurrency"):
         for row in results.get(key, []):
-            for ts in row.get("token_sources", []):
-                counts[ts] = counts.get(ts, 0) + 1
+            if row.get("skipped"):
+                continue
+            ts_list = row.get("token_sources")
+            if ts_list:
+                for ts in ts_list:
+                    counts[ts] = counts.get(ts, 0) + 1
+            else:
+                # A measured legacy row without provenance is unknown, never
+                # silently absorbed into a known headline.
+                counts["unknown"] = counts.get("unknown", 0) + 1
     if not counts:
         tokenization = "unknown"
     elif set(counts) == {"server_usage"}:
@@ -455,21 +481,25 @@ def render_markdown(results: dict) -> str:
     # concurrency-only run it would be a number nothing was measured with.
     if results.get("single_stream"):
         bits.append(f"**passes/cat**: {cfg.get('runs_per_category')}")
-    bits.append(f"corpus prefix-cache: {'cold (nonce)' if cfg.get('unique_nonce') else 'warm'}")
-    if cfg.get("prefill_cacheable"):
-        # Deliberately warm: never call this cold. The cache-hit warning below
-        # still applies, and the prefill table caption says warm as well.
-        bits.append("**prefill**: warm (deliberately cacheable — prefix-cache "
-                    "reuse is the measurement target)")
-    elif "prefill_cacheable" not in cfg:
-        # Pre-P3 results predate the field. With unique_nonce=false (or an
-        # absent/empty config) the prefill prompts were byte-identical, so
-        # warmth cannot be proven and "cold" would be a false claim.
-        bits.append("**prefill**: legacy pre-P3 run (warmth not provable; with "
-                    "unique_nonce=false the corpus nonce also applied to "
-                    "prefill — prefix-cache hits possible)")
+    if "unique_nonce" not in cfg:
+        bits.append("**corpus prefix-cache**: unproven (legacy envelope, no field)")
     else:
-        bits.append("**prefill**: cold (fresh nonce per pass, independent of the corpus nonce)")
+        bits.append(f"corpus prefix-cache: {'cold (nonce)' if cfg.get('unique_nonce') else 'warm'}")
+    if results.get("prefill"):
+        # Only claim a prefill state when a prefill section was measured.
+        state = prefill_cache_state(cfg)
+        if state == "warm":
+            # Deliberately warm: never call this cold. The cache-hit warning
+            # below still applies, and the prefill table caption says warm too.
+            bits.append("**prefill**: warm (deliberately cacheable — prefix-cache "
+                        "reuse is the measurement target)")
+        elif state == "legacy":
+            # Warmth is not provable and "cold" would be a false claim.
+            bits.append("**prefill**: legacy pre-P3 run (warmth not provable; with "
+                        "unique_nonce=false or absent the corpus nonce also applied "
+                        "to prefill — prefix-cache hits possible)")
+        else:
+            bits.append("**prefill**: cold (fresh nonce per pass, independent of the corpus nonce)")
     hits = cache_hits(results)
     if hits:
         bits.append(f"**⚠️ {hits} requests served from the server's prefix cache — "

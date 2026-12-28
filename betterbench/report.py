@@ -109,8 +109,12 @@ def _category_row(cat: str, recs: list[dict]) -> dict:
         if r.get("token_source") == "local_fallback":
             return r.get("n_chunks") or 0
         return r.get("completion_tokens") or 0
-    w_tok = sum(_eff_tokens(r) for r in ok if r.get("decode_wall_ms"))
-    w_wall = sum(r["decode_wall_ms"] for r in ok if r.get("decode_wall_ms")) / 1000.0
+    # Same population and token definition as per-run decode_tps
+    # ((tokens - 1) / decode_wall): eligible runs have a decode wall and more
+    # than one token; the first token belongs to TTFT.
+    _elig = [r for r in ok if r.get("decode_wall_ms") and _eff_tokens(r) > 1]
+    w_tok = sum(_eff_tokens(r) - 1 for r in _elig)
+    w_wall = sum(r["decode_wall_ms"] for r in _elig) / 1000.0
     row = {
         # Sample counts behind each tail, so the reader (and the gate) can see
         # what a percentile actually rests on.
@@ -443,6 +447,27 @@ def build_measurement(results: dict) -> dict:
                     runs = int(row.get("ok") or 0)
                 if runs:
                     counts["unknown"] = counts.get("unknown", 0) + runs
+    # Cache phase (multiturn): per-turn token sources when recorded; legacy
+    # turns without the field are unknown, never silently dropped.
+    cache = results.get("cache")
+    if isinstance(cache, dict):
+        for sess in cache.get("sessions", []) or []:
+            for turn in sess.get("turns", []) or []:
+                if turn.get("prompt_tokens") is None and "token_source" not in turn:
+                    continue
+                ts = turn.get("token_source") or "unknown"
+                counts[ts] = counts.get(ts, 0) + 1
+    # Paired A/B envelopes: per-call sources when recorded; legacy files only
+    # know the pair count (two calls per pair), counted as unknown calls.
+    if "pairs" in results:
+        ts_ab = results.get("token_sources")
+        if ts_ab:
+            seq = ts_ab.values() if isinstance(ts_ab, dict) else [ts_ab]
+            for lst in seq:
+                for ts in lst:
+                    counts[ts] = counts.get(ts, 0) + 1
+        elif int(results.get("pairs") or 0):
+            counts["unknown"] = counts.get("unknown", 0) + 2 * int(results["pairs"])
     if not counts:
         tokenization = "unknown"
     elif set(counts) == {"server_usage"}:

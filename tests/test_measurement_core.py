@@ -76,7 +76,8 @@ def _rec(comp: int, wall_ms: float, **kw) -> dict:
 def test_category_row_token_weighted_not_median_of_rates():
     recs = [_rec(100, 5000.0), _rec(900, 1000.0)]   # 20 tok/s and 900 tok/s
     row = single_rows({"single_stream": {"code": recs}})[0]
-    assert row["decode_weighted"] == pytest.approx(1000.0 / 6.0)
+    # (99 + 899) decode tokens over 6 s: same (tokens-1) definition as per-run.
+    assert row["decode_weighted"] == pytest.approx(998.0 / 6.0)
     assert row["decode_med"] != pytest.approx(row["decode_weighted"])
 
 
@@ -352,7 +353,8 @@ def test_fallback_runs_keep_chunk_tokens_in_weighted_decode():
          "decode_wall_ms": 1000.0, "ttft_ms": 10.0},
     ]
     row = _category_row("chat", recs)
-    assert row["decode_weighted"] == 100.0, row["decode_weighted"]
+    # Same definition as per-run decode ((tokens-1)/wall): (99+99)/2 s = 99.0.
+    assert row["decode_weighted"] == 99.0, row["decode_weighted"]
 
 
 def test_paired_ab_uses_per_prompt_temperature(monkeypatch):
@@ -418,3 +420,36 @@ def test_run_result_records_per_prompt_temperature(monkeypatch):
     r = asyncio.run(runner._one("http://x/v1", "m", p, Config(temperature=0.6),
                                 __import__("random").Random()))
     assert r.temperature == 0.0
+
+
+def test_weighted_decode_eligibility_matches_per_run_definition():
+    """A one-token run has no per-run decode rate; it must not enter the
+    token-weighted aggregate either."""
+    from betterbench.report import _category_row
+    recs = [
+        {"ok": True, "token_source": "server_usage", "completion_tokens": 1,
+         "decode_wall_ms": 1000.0, "ttft_ms": 10.0},
+        {"ok": True, "token_source": "server_usage", "completion_tokens": 101,
+         "decode_wall_ms": 1000.0, "ttft_ms": 10.0},
+    ]
+    row = _category_row("chat", recs)
+    assert row["decode_weighted"] == 100.0, row["decode_weighted"]
+
+
+def test_cache_and_ab_provenance_are_counted():
+    legacy_cache = {"cache": {"sessions": [{"turns": [
+        {"prompt_tokens": 100}, {"prompt_tokens": 120}]}]}}
+    m = build_measurement(legacy_cache)
+    assert m["token_source_runs"].get("unknown") == 2
+    assert m["tokenization"] == "unknown"
+    known_cache = {"cache": {"sessions": [{"turns": [
+        {"prompt_tokens": 100, "token_source": "server_usage"}]}]}}
+    m2 = build_measurement(known_cache)
+    assert m2["token_source_runs"] == {"server_usage": 1}
+    assert m2["tokenization"] == "server_usage"
+    legacy_ab = {"pairs": 3}
+    assert build_measurement(legacy_ab)["token_source_runs"].get("unknown") == 6
+    known_ab = {"pairs": 2, "token_sources": ["server_usage", "local_fallback"]}
+    m3 = build_measurement(known_ab)
+    assert m3["token_source_runs"] == {"server_usage": 1, "local_fallback": 1}
+    assert m3["tokenization"] == "mixed"

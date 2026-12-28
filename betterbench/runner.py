@@ -165,10 +165,12 @@ async def concurrency_sweep(endpoint: str, model: str,
         ok = [r for r in recs if r.ok]
         comp = sum(_effective_tokens(r) for r in ok)
         # Numerator and denominator of the weighted decode rate must cover the
-        # same runs: a run without decode_wall_ms contributes neither its
-        # tokens nor its time.
-        comp_decode = sum(_effective_tokens(r) for r in ok
-                          if (getattr(r, "decode_wall_ms", None) or 0.0) > 0)
+        # same runs and the same token definition as per-run decode_tps
+        # ((tokens - 1) / decode_wall; the first token belongs to TTFT): a run
+        # without decode_wall_ms, or with <=1 token, contributes neither.
+        _elig = [r for r in ok if (getattr(r, "decode_wall_ms", None) or 0.0) > 0
+                 and _effective_tokens(r) > 1]
+        comp_decode = sum(_effective_tokens(r) - 1 for r in _elig)
         # Two aggregates, deliberately separate (review R6): the token-weighted
         # decode rate sum(completion_tokens)/sum(decode_wall) — queueing and
         # inter-request pauses excluded, comparable across levels — and the
@@ -176,7 +178,7 @@ async def concurrency_sweep(endpoint: str, model: str,
         # keeps its historical name/value for old readers; end_to_end_tps is
         # the explicit label.
         decode_wall_s = sum((getattr(r, "decode_wall_ms", None) or 0.0)
-                            for r in ok) / 1000.0
+                            for r in _elig) / 1000.0
         row = {
             "level": level,
             "requests": planned if multiturn else len(recs),
@@ -326,6 +328,8 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
     a_itl: list[float] = []; b_itl: list[float] = []
     batched = False
     n_failed = 0
+    call_temps: list[float] = []
+    call_sources: list[str] = []
 
     def med(samples):
         return float(np.median(samples)) if samples else None
@@ -335,12 +339,15 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
         # correct when the box is one server, and the keys are equal when they
         # are not.
         key = api_key_a if ep == endpoint_a else api_key_b
+        temp = p.temperature if p.temperature is not None else cfg.effective_temp()
         r = await stream_chat(ep, model, msgs, max_tokens=p.max_tokens,
-                             temperature=(p.temperature if p.temperature is not None
-                                          else cfg.effective_temp()),
+                             temperature=temp,
                              top_p=cfg.top_p,
                              top_k=cfg.top_k, seed=cfg.seed, timeout=cfg.timeout_s,
                              api_key=key, extra_body=_extra_body(cfg))
+        if r.ok:
+            call_temps.append(temp)
+            call_sources.append(getattr(r, "token_source", None) or "unknown")
         if not r.ok:
             # A pair only counts when BOTH calls succeed, so a mis-keyed
             # endpoint 401s every call and the sweep would otherwise end as a
@@ -398,6 +405,7 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
                  if len(a_tps) > 1 else 0.0)
     return {
         "endpoint_a": endpoint_a, "endpoint_b": endpoint_b, "model": model,
+        "token_sources": call_sources, "temperatures": call_temps,
         "pairs": len(a_tps), "decode_tps": tps.as_dict(),
         "gap_median": {**itl.as_dict(), "batched": batched},
         "conf": cfg.conf, "target_mde_pct": cfg.target_mde_pct,

@@ -345,25 +345,26 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
             "Single-stream, batch = 1 · several tokens per stream update",
             ["category", "passes", "TTFT p50", "TTFT p99",
              "update p50 (ms)", "update p99 (ms)", "tok/update", "decode med",
-             "spread", "±IQR", "CV"],
+             "decode weighted", "spread", "±IQR", "CV"],
             [[_esc(r["category"].replace("_", " ")), r["runs"], _fmt(r["ttft_p50"]),
               _gate(r["ttft_p99"], r["ttft_p99_ok"]),
               _fmt(r["update_p50"]), _gate(r["update_p99"], r["tail_ok"]),
               _fmt(r["tok_per_update"], 2),
-              _fmt(r["decode_med"]), _spread(dp, ddom), _fmt(r["decode_iqr"]),
+              _fmt(r["decode_med"]), _fmt(r["decode_weighted"]),
+              _spread(dp, ddom), _fmt(r["decode_iqr"]),
               _fmt((r["decode_cv"] or 0) * 100, 1, "%")]
              for r, dp in zip(rows, dpass)]))
     elif rows:
         out.append(_table(
             "Single-stream, batch = 1",
             ["category", "passes", "TTFT p50", "TTFT p99",
-             "ITL 1% low", "ITL med", "ITL 99% high", "decode med", "spread", "±IQR",
-             "CV"],
+             "ITL 1% low", "ITL med", "ITL 99% high", "decode med",
+             "decode weighted", "spread", "±IQR", "CV"],
             [[_esc(r["category"].replace("_", " ")), r["runs"], _fmt(r["ttft_p50"]),
               _gate(r["ttft_p99"], r["ttft_p99_ok"]),
               _gate(r["itl_low1"], r["tail_ok"]), _fmt(r["itl_med"]),
               _gate(r["itl_high99"], r["tail_ok"]), _fmt(r["decode_med"]),
-              _spread(dp, ddom), _fmt(r["decode_iqr"]),
+              _fmt(r["decode_weighted"]), _spread(dp, ddom), _fmt(r["decode_iqr"]),
               _fmt((r["decode_cv"] or 0) * 100, 1, "%")]
              for r, dp in zip(rows, dpass)]))
     if conc:
@@ -399,21 +400,38 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
         for d, pp in zip(pre, ppass):
             if d["skipped"]:
                 body.append([f"{int(d['target_depth']):,}", "—", "—", "—", "<em>skipped</em>",
-                             "—", "—"])
+                             "—", "—", "—"])
             else:
+                share = d.get("cached_share_med")
                 body.append([f"{int(d['target_depth']):,}", _fmt(d["prompt_tokens_med"], 0),
                              _fmt(d["ttft_p50"]),
                              _gate(d["pp_low1"], d["pp_tail_ok"]), _fmt(d["pp_med"]),
                              _gate(d["pp_p99"], d["pp_tail_ok"]),
-                             _spread(pp, pdom, 0, what="samples")])
+                             _spread(pp, pdom, 0, what="samples"),
+                             f"{share * 100:.0f}%" if share is not None else "—"])
         pre_title = {"warm": "Prefill sweep · warm (deliberately cacheable)",
                      "legacy": "Prefill sweep · legacy pre-P3 (warmth not provable)",
                      "cold": "Prefill sweep · cold prefix cache"}[prefill_cache_state(cfg)]
+        _hot = [d for d in pre if not d.get("skipped")
+                and d.get("cached_share_med") is not None
+                and d["cached_share_med"] >= 0.5 and d.get("cacheable") is not True]
         out.append(_table(
             pre_title,
             ["target depth", "prompt tok med", "TTFT p50", "PP 1% low", "PP median", "PP 99% high",
-             "spread"],
+             "spread", "prefix-cache hit (med)"],
             body))
+        if _hot:
+            depths = ", ".join(f"~{int(d['target_depth']):,}" for d in _hot)
+            if prefill_cache_state(cfg) == "legacy":
+                nonce_txt = ("Those legacy passes may have sent byte-identical prompts "
+                             "(no per-pass nonce was recorded).")
+            else:
+                nonce_txt = ("Each pass should already carry a fresh nonce (only "
+                             "--prefill-cacheable sends a cacheable prompt); a persistent "
+                             "KV tier (RAM/SSD) can still serve a warm prefix across passes.")
+            out.append(f"<p><strong>⚠️ At {depths} tokens the server reported ≥50% of "
+                       f"prompt tokens as prefix-cache hits: those rows measure cache "
+                       f"reuse, not prompt processing.</strong> {_esc(nonce_txt)}</p>")
     if mt:
         reported = any(r["reported"] for r in mt)
         body = []

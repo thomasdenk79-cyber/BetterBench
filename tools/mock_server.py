@@ -210,6 +210,9 @@ def make_handler(ttft_ms: float, itl_ms: float, tokens: int, max_ctx: int = 0, *
                 if prefix_cache:
                     last["usage"]["prompt_tokens_details"] = \
                         {"cached_tokens": cached_tokens}
+                if reasoning_tokens > 0 and reasoning != "off":
+                    last["usage"]["completion_tokens_details"] = {
+                        "reasoning_tokens": min(reasoning_tokens, comp)}
             sse(last)
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()

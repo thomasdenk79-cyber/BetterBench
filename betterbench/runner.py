@@ -344,6 +344,12 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
     call_temps: list[float] = []
     call_sources: list[str] = []
     temps_by_cat: dict[str, list[float]] = {}
+    sources_a: list[str] = []
+    sources_b: list[str] = []
+    attempted = {"a": 0, "b": 0}
+    failed = {"a": 0, "b": 0}
+    wtok_a = wtok_b = 0
+    wwall_a = wwall_b = 0.0
 
     def med(samples):
         return float(np.median(samples)) if samples else None
@@ -352,6 +358,8 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
         # A null A/B (same endpoint for a and b) gets a's key for both calls —
         # correct when the box is one server, and the keys are equal when they
         # are not.
+        side = "a" if ep == endpoint_a else "b"
+        attempted[side] += 1
         key = api_key_a if ep == endpoint_a else api_key_b
         temp = _prompt_temp(cfg, p)
         r = await stream_chat(ep, model, msgs, max_tokens=p.max_tokens,
@@ -368,6 +376,7 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
             # silent "pairs: 0". Surface each failure like the sibling phases.
             nonlocal n_failed
             n_failed += 1
+            failed[side] += 1
             log(f"  ! {ep}: {r.error}")
         return r
 
@@ -395,6 +404,14 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
             # Provenance covers measured pairs only: warmup and unpaired calls
             # are not measurement runs and must not enter the counts.
             call_temps += [ra.temperature, rb.temperature]
+            _sa = getattr(ra, "token_source", None) or "unknown"
+            _sb = getattr(rb, "token_source", None) or "unknown"
+            sources_a.append(_sa)
+            sources_b.append(_sb)
+            wtok_a += _effective_tokens(ra) - 1
+            wtok_b += _effective_tokens(rb) - 1
+            wwall_a += (ra.decode_wall_ms or 0.0) / 1000.0
+            wwall_b += (rb.decode_wall_ms or 0.0) / 1000.0
             temps_by_cat.setdefault(p.category, []).extend(
                 [ra.temperature, rb.temperature])
             call_sources += [getattr(ra, "token_source", None) or "unknown",
@@ -427,6 +444,13 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
     return {
         "endpoint_a": endpoint_a, "endpoint_b": endpoint_b, "model": model,
         "token_sources": call_sources, "temperatures": call_temps,
+        "sources_by_side": {"a": sources_a, "b": sources_b},
+        "attempted_calls": attempted, "failed_calls": failed,
+        "weighted": {
+            "a_tps": (wtok_a / wwall_a) if wwall_a > 0 else None,
+            "b_tps": (wtok_b / wwall_b) if wwall_b > 0 else None,
+            "pct_diff": ((wtok_b / wwall_b) / (wtok_a / wwall_a) - 1) * 100
+                        if wwall_a > 0 and wwall_b > 0 and wtok_a > 0 else None},
         "temperatures_by_category": {c: sorted(set(v))
                                        for c, v in temps_by_cat.items()},
         "pairs": len(a_tps), "decode_tps": tps.as_dict(),

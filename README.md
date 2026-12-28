@@ -16,6 +16,20 @@ summarization and chat. Compare two servers with a paired A/B test, or open the
 The screenshots show a five-pass Qwen4 smoke test recorded with BetterBench 0.6.1
 and rendered with 26.12.1.1.
 
+### Result provenance (schema 3)
+
+Fresh `results.json` / `ab.json` envelopes record a `measurement` block
+(timing source, per-phase token-source counts, comparability caveat), a
+64-hex `corpus_hash` over the loaded corpus *content* (prompts as sent before
+per-request nonces; synthetic prefill/multiturn bodies are named in
+`corpus_sources`, not hashed), and the client code revision (`-dirty` when
+the tree had uncommitted changes). Schema ≤2 envelopes remain readable;
+their short hashes and missing measurement blocks render as legacy/unknown
+rather than as proven values. Token counts fall back to streamed-chunk
+counts (labelled `local_fallback`) only when the server sends no usable
+`usage` block.
+
+
 ## Install
 
 ```bash

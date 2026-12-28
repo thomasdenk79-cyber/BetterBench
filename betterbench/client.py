@@ -367,11 +367,19 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
     res.update_gaps_ms = [(chunk_times[i] - chunk_times[i - 1]) * 1000.0
                           for i in range(1, len(chunk_times))]
 
-    comp = res.completion_tokens or res.n_chunks
+    # One normalized token count for classification, split and rates: a
+    # truthy-but-invalid usage count (e.g. JSON true) must not leak through.
+    comp = (res.completion_tokens
+            if isinstance(res.completion_tokens, int)
+            and not isinstance(res.completion_tokens, bool)
+            and res.completion_tokens > 0
+            else res.n_chunks)
     # Classify on deliveries, not SSE messages: a burst of single-token
     # messages that arrived together is several tokens per update.
     n_deliveries = res.n_chunks - (len(res.update_gaps_ms)
                                    - len(delivery_gaps(res.update_gaps_ms)))
+    # Classification keeps the upstream rule: without a trustworthy usage
+    # count the chunking stays "unknown" instead of guessing from chunks.
     res.chunking, res.tokens_per_update = classify_chunking(res.completion_tokens,
                                                             n_deliveries)
     res.chunk_token_mismatch = (res.chunking == "batched")   # kept for old readers
@@ -379,7 +387,8 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
     details = usage.get("completion_tokens_details") if usage else None
     if isinstance(details, dict):
         rt = details.get("reasoning_tokens")
-        comp_tok = res.completion_tokens
+        comp_tok = comp if (isinstance(res.completion_tokens, int)
+                            and not isinstance(res.completion_tokens, bool)) else None
         if (
             isinstance(rt, int) and not isinstance(rt, bool)
             and isinstance(comp_tok, int) and not isinstance(comp_tok, bool)

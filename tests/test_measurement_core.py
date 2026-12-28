@@ -490,7 +490,12 @@ def test_git_revision_marks_dirty_tree():
     def fake(cmd, **kw):
         class R: pass
         r = R(); r.stdout = ""; r.returncode = 0
-        if "rev-parse" in cmd:
+        if "--show-toplevel" in cmd:
+            from pathlib import Path as _P
+            r.stdout = str(_P.cwd()) + "\n"
+        elif "ls-files" in cmd:
+            r.stdout = "betterbench/env.py\n"
+        elif "rev-parse" in cmd:
             r.stdout = "a" * 40 + "\n"
         elif "status" in cmd:
             r.stdout = " M betterbench/report.py\n"

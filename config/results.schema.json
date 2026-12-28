@@ -171,6 +171,11 @@
                 "pattern": "^[0-9a-f]{64}$"
               }
             }
+          },
+          "measurement": {
+            "required": [
+              "token_source_runs"
+            ]
           }
         }
       }

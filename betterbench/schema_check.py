@@ -51,7 +51,7 @@ def validate_results(results) -> list[str]:
             issues.append("env.revision is null — run cannot be tied to a "
                           "code state; the report must warn about this")
         ch = env.get("corpus_hash")
-        if ch is None:
+        if ch is None and schema_no >= 3:
             issues.append("env.corpus_hash missing")
         elif schema_no >= 3 and not SHA256_HEX.match(str(ch)):
             # 64-hex content hash is a schema-3 requirement; schema <=2

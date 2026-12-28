@@ -16,7 +16,8 @@ import statistics
 from datetime import datetime
 
 from . import __version__
-from .report import (prefill_hot_note, temperature_overrides,
+from .report import (cache_hits_by_phase, prefill_hot_note,
+                     temperature_overrides,
                      DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
                      combined_score, concurrency_rows, has_reasoning_evidence,
                      phases_present, prefill_cache_state, prefill_rows,
@@ -96,12 +97,15 @@ def _header(results, cfg, env, data=None) -> str:
                            ", ".join(str(x) for x in _overrides)))
     if cfg.get("reasoning_effort") is not None:
         chips.insert(-1, _chip(f"requested reasoning effort: {_esc(cfg['reasoning_effort'])}"))
-    hits = cache_hits(results)
-    if hits and prefill_cache_state(cfg) == "warm" and results.get("prefill"):
-        chips.append(_chip(f"{hits} from server prefix cache "
+    _hits = cache_hits_by_phase(results)
+    _warm_exp = _hits.get("prefill", 0) if (
+        prefill_cache_state(cfg) == "warm" and results.get("prefill")) else 0
+    _unexpected = sum(_hits.values()) - _warm_exp
+    if _warm_exp:
+        chips.append(_chip(f"{_warm_exp} prefill from prefix cache "
                            f"(expected with --prefill-cacheable)"))
-    elif hits:
-        chips.append(_chip(f"\u26a0\ufe0f {hits} from server prefix cache \u2014 not cold",
+    if _unexpected:
+        chips.append(_chip(f"\u26a0\ufe0f {_unexpected} from server prefix cache \u2014 not cold",
                            "var(--s2)"))
     if results.get("single_stream") and cfg.get("runs_per_category") is not None:
         chips.insert(2, _chip(f'{_esc(cfg.get("runs_per_category"))} passes/cat'))
@@ -331,8 +335,12 @@ def _reasoning_table(rrows) -> list[str]:
         body.append([_esc(r["category"].replace("_", " ")),
                      f"{r['known']}/{r['runs']}", share, _fmt(r["ttfa_p50"]),
                      f"{r['never_answered']}/{r['runs']}"])
+    _exact = sum(r.get("exact_n", 0) for r in rrows)
+    _known = sum(r["known"] for r in rrows)
+    _share_label = ("reasoning share (exact)" if _exact and _exact >= _known
+                    else "reasoning share (est)")
     return [_table("Reasoning / answer split · TTFA is time to the first answer token",
-                   ["category", "runs w/ split", "reasoning share (est)",
+                   ["category", "runs w/ split", _share_label,
                     "TTFA p50 (ms)", "never reached answer"], body)]
 
 
@@ -386,10 +394,11 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
             out.append(_table(
                 "Concurrency sweep · multiturn sessions (TTFT = replay turns)",
                 ["level", "ok/req", "end-to-end t/s", "decode t/s (weighted)",
-                 "replay TTFT p50", "replay TTFT p99",
+                 "cache hit (med)", "replay TTFT p50", "replay TTFT p99",
                  "seed TTFT p50", "replay hit med", "per-req decode med", "per-req spread"],
                 [[c["level"], f"{c['ok']}/{c['requests']}", _fmt(c["end_to_end_tps"]),
                   _fmt(c["aggregate_decode_tps"]),
+                  f"{c['cached_share_med']*100:.0f}%" if c.get("cached_share_med") is not None else "—",
                   _fmt(c["ttft_p50"]), _gate(c["ttft_p99"], c["ttft_p99_ok"]),
                   _fmt(c["seed_ttft_p50"]),
                   f"{c['replay_hit_med'] * 100:.0f}%" if c["replay_hit_med"] is not None else "—",
@@ -402,9 +411,11 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
             out.append(_table(
                 "Concurrency sweep",
                 ["level", "ok/req", "end-to-end t/s", "decode t/s (weighted)",
-                 "TTFT p50", "TTFT p99", "per-req decode med", "per-req spread"],
+                 "cache hit (med)", "TTFT p50", "TTFT p99", "per-req decode med",
+                 "per-req spread"],
                 [[c["level"], f"{c['ok']}/{c['requests']}", _fmt(c["end_to_end_tps"]),
                   _fmt(c["aggregate_decode_tps"]),
+                  f"{c['cached_share_med']*100:.0f}%" if c.get("cached_share_med") is not None else "—",
                   _fmt(c["ttft_p50"]), _gate(c["ttft_p99"], c["ttft_p99_ok"]),
                   _fmt(c["decode_med"]), _spread(cp, cdom, what="requests")]
                  for c, cp in zip(conc, cpass)]))

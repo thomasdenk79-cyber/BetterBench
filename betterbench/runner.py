@@ -179,6 +179,7 @@ async def concurrency_sweep(endpoint: str, model: str,
             "cached_tokens": [r.cached_tokens for r in ok
                               if r.cached_tokens is not None],
             "batched_runs": sum(1 for r in ok if r.chunk_token_mismatch),
+            "token_sources": [getattr(r, "token_source", None) or "unknown" for r in ok],
         }
         if multiturn:
             # Hit needs the prompt denominator the pooled row never stored;
@@ -284,6 +285,7 @@ async def prefill_sweep(endpoint: str, model: str, cfg: Config, log=print,
                               if r.cached_tokens is not None],
             "batched_runs": sum(1 for r in ok if r.chunk_token_mismatch),
             "cacheable": cfg.prefill_cacheable,
+            "token_sources": [getattr(r, "token_source", None) or "unknown" for r in ok],
         })
     return out
 

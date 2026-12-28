@@ -111,6 +111,18 @@ def test_build_measurement_counts_and_caveat():
     assert only_fb["tokenization"] == "local_fallback"
 
 
+def test_build_measurement_counts_sweep_only_runs():
+    """A --prefill-only run has no single_stream runs: its token sources must
+    still be known instead of silently reporting `tokenization: unknown`."""
+    results = {"prefill": [{"target_depth": 2000, "token_sources":
+                            ["server_usage"] * 10}],
+               "concurrency": [{"level": 1, "token_sources":
+                                ["server_usage", "local_fallback"]}]}
+    m = build_measurement(results)
+    assert m["tokenization"] == "mixed"
+    assert m["token_source_runs"] == {"server_usage": 11, "local_fallback": 1}
+
+
 def _envelope(**env_extra) -> dict:
     env = {"timestamp": "2026-12-28T00:00:00+01:00", "host": "h",
            "endpoint": "http://x/v1", "model": "m",

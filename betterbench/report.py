@@ -386,6 +386,13 @@ def build_measurement(results: dict) -> dict:
             if r.get("ok"):
                 ts = r.get("token_source") or "unknown"
                 counts[ts] = counts.get(ts, 0) + 1
+    # Prefill-only and concurrency-only runs have no single_stream runs; their
+    # per-call token sources are recorded alongside each sweep row so the
+    # measurement block still says where the token counts came from.
+    for key in ("prefill", "concurrency"):
+        for row in results.get(key, []):
+            for ts in row.get("token_sources", []):
+                counts[ts] = counts.get(ts, 0) + 1
     if not counts:
         tokenization = "unknown"
     elif set(counts) == {"server_usage"}:

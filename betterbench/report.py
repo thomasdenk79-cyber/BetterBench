@@ -178,7 +178,8 @@ def reasoning_rows(results: dict) -> list[dict]:
         # produced an answer token has a TTFA, split-known or not.
         answered = [r for r in ok if r.get("ttfa_ms") is not None]
         never = sum(1 for r in ok if r.get("truncated_in_reasoning")
-                    or r.get("reasoning_source") == "unknown")
+                    or (r.get("reasoning_source") == "unknown"
+                        and r.get("ttfa_ms") is None))
         r_tok = sum(_split(r)[0] for r in known)
         tot_tok = r_tok + sum(_split(r)[1] for r in known)
         enough = len(known) >= SPLIT_MIN_RUNS and (
@@ -468,7 +469,10 @@ def cache_hits_by_phase(results: dict) -> dict[str, int]:
             1 for x in r if x.get("cached_tokens"))
     out["prefill"] = sum(1 for d in results.get("prefill", [])
                          for c in d.get("cached_tokens", []) if c)
+    # Multiturn replay hits are the designed measurement, not an unexpected
+    # cold-cache violation; they stay visible in the replay statistics.
     out["concurrency"] = sum(1 for row in results.get("concurrency", [])
+                             if "replay_ttft_ms" not in row
                              for c in row.get("cached_tokens", []) if c)
     return out
 
@@ -606,7 +610,7 @@ def render_markdown(results: dict) -> str:
                         "unique_nonce=false or absent the corpus nonce also applied "
                         "to prefill — prefix-cache hits possible)")
         else:
-            bits.append("**prefill**: cold (fresh nonce per pass, independent of the corpus nonce)")
+            bits.append("**prefill**: intended cold (fresh nonce per pass, independent of the corpus nonce; hit share reported per depth)")
     hits = cache_hits_by_phase(results)
     total_hits = sum(hits.values())
     warm_expected = hits.get("prefill", 0) if (
@@ -749,7 +753,7 @@ def render_markdown(results: dict) -> str:
                      "turn is reported separately — pooling them made p99 a "
                      "seed-queueing number.*\n")
             L.append("| level | ok/req | end-to-end t/s | decode t/s (wght) | cache hit (med) | replay TTFT p50 | replay TTFT p99 | seed TTFT p50 | replay hit (med) | per-req decode t/s (med) |")
-            L.append("|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
+            L.append("|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
             for c in crows:
                 hit = f"{c['replay_hit_med'] * 100:.0f}%" \
                     if c["replay_hit_med"] is not None else "—"
@@ -929,7 +933,7 @@ def render_ab_markdown(ab: dict) -> str:
     _sides = ab.get("sources_by_side") or {}
     _sa = sorted(set(_sides.get("a") or []))
     _sb = sorted(set(_sides.get("b") or []))
-    _mismatch = bool(_sa and _sb and _sa != _sb)
+    _mismatch = bool(ab.get("pair_source_mismatch")) or bool(_sa and _sb and _sa != _sb)
     if _mismatch:
         L.append(f"- **token sources differ per side (A: {', '.join(_sa)}; "
                  f"B: {', '.join(_sb)}) — decode verdict withheld, the two "

@@ -145,7 +145,7 @@ def run_manifest(e: RunEntry) -> dict:
                      else "corpus prefix cache: warm")
     if res.get("prefill"):
         chips.append({"warm": "prefill: warm (deliberately cacheable)",
-                      "cold": "prefill: cold (fresh nonce per pass)",
+                      "cold": "prefill: intended cold (fresh nonce per pass)",
                       "legacy": "prefill: legacy (warmth not provable)"
                       }[prefill_cache_state(cfg)])
     if cfg.get("concurrency_multiturn"):

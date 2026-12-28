@@ -47,7 +47,7 @@ def test_run_effort(server, tmp_path, chats, capsys, config, flags, expected):
     else:
         assert all(body["reasoning_effort"] == expected for body in chats)
         assert f"requested reasoning effort: {expected}" in html
-        assert html.index(f"requested reasoning effort: {expected}") < html.index("cold prefix cache")
+        assert html.index(f"requested reasoning effort: {expected}") < html.index("intended cold")
         assert f"**requested reasoning effort**: {expected}" in markdown
 
 

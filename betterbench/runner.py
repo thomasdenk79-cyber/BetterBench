@@ -348,6 +348,7 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
     sources_b: list[str] = []
     attempted = {"a": 0, "b": 0}
     failed = {"a": 0, "b": 0}
+    pair_mismatch = False
     wtok_a = wtok_b = 0
     wwall_a = wwall_b = 0.0
 
@@ -406,6 +407,8 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
             call_temps += [ra.temperature, rb.temperature]
             _sa = getattr(ra, "token_source", None) or "unknown"
             _sb = getattr(rb, "token_source", None) or "unknown"
+            if _sa != _sb:
+                pair_mismatch = True
             sources_a.append(_sa)
             sources_b.append(_sb)
             wtok_a += _effective_tokens(ra) - 1
@@ -426,6 +429,11 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
                 break
 
     tps = paired_compare(a_tps, b_tps, "decode_tps", cfg.conf, higher_is_better=True)
+    tps_dict = tps.as_dict()
+    if pair_mismatch:
+        # Never serialize a winner computed from mismatched token counters.
+        tps_dict["significant"] = False
+        tps_dict["verdict"] = "inconclusive — token sources differ per pair"
     if not a_tps and n_failed:
         log(f"[ab] no pairs survived: {n_failed} failed calls "
             f"(a pair counts only when both succeed) — see errors above")
@@ -453,7 +461,8 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
                         if wwall_a > 0 and wwall_b > 0 and wtok_a > 0 else None},
         "temperatures_by_category": {c: sorted(set(v))
                                        for c, v in temps_by_cat.items()},
-        "pairs": len(a_tps), "decode_tps": tps.as_dict(),
+        "pairs": len(a_tps), "decode_tps": tps_dict,
+        "pair_source_mismatch": pair_mismatch,
         "gap_median": {**itl.as_dict(), "batched": batched},
         "conf": cfg.conf, "target_mde_pct": cfg.target_mde_pct,
         "paired_cv": paired_cv,

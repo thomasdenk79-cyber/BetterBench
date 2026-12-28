@@ -109,7 +109,7 @@ def test_legacy_no_nonce_config_is_not_labelled_cold_per_pass():
                                            "cached_share": [0.9875, 0.9875],
                                            "ttft_ms": [40, 42], "pp_tps": [200, 190]}]})
     assert "legacy run" in legacy
-    assert "cold (fresh nonce per pass" not in legacy
+    assert "intended cold (fresh nonce per pass" not in legacy
     assert "measure cache reuse" in legacy
     explicit = render_markdown({"corpus_version": "1",
                                 "config": {"unique_nonce": False,
@@ -120,7 +120,7 @@ def test_legacy_no_nonce_config_is_not_labelled_cold_per_pass():
                                              "cached_share": [0.0, 0.0],
                                              "ttft_ms": [400, 420],
                                              "pp_tps": [20, 19]}]})
-    assert "cold (fresh nonce per pass" in explicit
+    assert "intended cold (fresh nonce per pass" in explicit
     assert "legacy run" not in explicit
 
 
@@ -136,7 +136,7 @@ def test_warm_prefill_is_never_labelled_cold():
                                          "cached_tokens": [7900],
                                          "ttft_ms": [40], "pp_tps": [200]}]})
     assert "warm (deliberately cacheable" in warm
-    assert "cold (fresh nonce per pass" not in warm
+    assert "intended cold (fresh nonce per pass" not in warm
     assert "corpus prefix-cache: cold (nonce)" in warm
 
 
@@ -145,7 +145,7 @@ def test_legacy_without_unique_nonce_field_is_not_labelled_cold():
     from betterbench.report import render_markdown
     legacy = render_markdown({"corpus_version": "1", "config": {}, "prefill": []})
     assert "unproven (legacy envelope, no field)" in legacy
-    assert "cold (fresh nonce per pass" not in legacy
+    assert "intended cold (fresh nonce per pass" not in legacy
 
 
 def test_legacy_unique_nonce_run_was_cold_not_legacy():
@@ -159,7 +159,7 @@ def test_legacy_unique_nonce_run_was_cold_not_legacy():
                                        "cached_tokens": [0],
                                        "cached_share": [0.0],
                                        "ttft_ms": [400], "pp_tps": [20]}]})
-    assert "cold (fresh nonce per pass" in md
+    assert "intended cold (fresh nonce per pass" in md
     assert "legacy run" not in md
 
 
@@ -177,7 +177,7 @@ def test_html_prefill_caption_and_chip_follow_cacheable_state():
     assert "legacy" in legacy
     cold = "".join(_tables([], [], pre, {}, cfg={"prefill_cacheable": False,
                                                  "unique_nonce": True}))
-    assert "cold prefix cache" in cold
+    assert "intended cold" in cold
     header = _header({"prefill": [{}]},
                      {"prefill_cacheable": True, "unique_nonce": True}, {})
     assert "prefill: warm (deliberately cacheable)" in header

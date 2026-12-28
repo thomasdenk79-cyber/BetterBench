@@ -86,7 +86,7 @@ def _header(results, cfg, env, data=None) -> str:
     if results.get("prefill"):
         state = prefill_cache_state(cfg)
         pre = {"warm": "prefill: warm (deliberately cacheable)",
-               "cold": "prefill: cold (fresh nonce per pass)",
+               "cold": "prefill: intended cold (fresh nonce per pass)",
                "legacy": "prefill: legacy (warmth not provable)"}[state]
         chips.append(_chip(_esc(pre)))
     if cfg.get("greedy") or cfg.get("temperature") is not None:
@@ -439,7 +439,7 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
                              f"{share * 100:.0f}%" if share is not None else "—"])
         pre_title = {"warm": "Prefill sweep · warm (deliberately cacheable)",
                      "legacy": "Prefill sweep · legacy (warmth not provable)",
-                     "cold": "Prefill sweep · cold prefix cache"}[prefill_cache_state(cfg)]
+                     "cold": "Prefill sweep · intended cold (fresh nonce per pass)"}[prefill_cache_state(cfg)]
         _hot = [d for d in pre if not d.get("skipped")
                 and d.get("cached_share_med") is not None
                 and d["cached_share_med"] >= 0.5 and d.get("cacheable") is not True]

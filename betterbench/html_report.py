@@ -694,7 +694,9 @@ def _footer(results, env, cfg) -> str:
     if ch:
         bits.append(f"Corpus hash <code>{_esc(ch)}</code>.")
     if env.get("revision"):
-        bits.append(f"Code revision <code>{_esc(env['revision'][:12])}</code>.")
+        _rev = str(env["revision"])
+        _rev_short = _rev[:12] + ("-dirty" if _rev.endswith("-dirty") else "")
+        bits.append(f"Code revision <code>{_esc(_rev_short)}</code>.")
     m = results.get("measurement")
     if m:
         bits.append(f"Timing <code>{_esc(str(m.get('timing', '?')))}</code>, "

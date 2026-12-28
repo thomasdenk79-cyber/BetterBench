@@ -153,3 +153,16 @@ def test_gallery_mismatch_flags_per_prompt_temperature_overrides():
     assert any("per-prompt temperature overrides" in c for c in chips), chips
     same = mismatch_chips(b, b)
     assert not any("per-prompt temperature" in c for c in same), same
+
+
+def test_gallery_mismatch_catches_temperature_reassignment():
+    from betterbench.gallery import mismatch_chips
+    a = {"corpus_version": "1", "config": {"unique_nonce": True, "temperature": 0.6},
+         "single_stream": {"conv": [{"ok": True, "temperature": 0.6}],
+                           "struct": [{"ok": True, "temperature": 0.0}]}}
+    b = {"corpus_version": "1", "config": {"unique_nonce": True, "temperature": 0.6},
+         "single_stream": {"conv": [{"ok": True, "temperature": 0.0}],
+                           "struct": [{"ok": True, "temperature": 0.6}]}}
+    chips = mismatch_chips(a, b)
+    assert any("per-prompt temperature overrides" in c for c in chips), chips
+    assert not any("per-prompt temperature" in c for c in mismatch_chips(a, a))

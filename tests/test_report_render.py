@@ -302,3 +302,10 @@ def test_ab_markdown_flattens_mapping_token_sources():
     md = render_ab_markdown(ab)
     assert "server_usage=1" in md and "local_fallback=1" in md
     assert "tokenization mixed" in md
+
+
+def test_footer_preserves_dirty_revision_suffix():
+    from betterbench.html_report import _footer
+    html = _footer({"corpus_version": "1"},
+                   {"corpus_hash": "a" * 64, "revision": "b" * 40 + "-dirty"}, {})
+    assert "bbbbbbbbbbbb-dirty" in html

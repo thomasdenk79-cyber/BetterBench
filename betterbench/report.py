@@ -287,6 +287,19 @@ def temperature_overrides(results: dict, cfg: dict) -> list[float]:
     return temps
 
 
+def temperature_by_category(results: dict) -> dict[str, list[float]]:
+    """Recorded per-prompt temperatures grouped by category: {cat: [temps]}.
+    Comparing assignments per category catches reassignment (conv 0.6/struct
+    0.0 vs conv 0.0/struct 0.6) that a set of distinct values would miss."""
+    out: dict[str, list[float]] = {}
+    for cat, recs in (results.get("single_stream") or {}).items():
+        temps = sorted({float(r["temperature"]) for r in recs
+                        if r.get("temperature") is not None})
+        if temps:
+            out[cat] = temps
+    return out
+
+
 def prefill_cache_state(cfg: dict) -> str:
     """'warm' | 'cold' | 'legacy': how a prefill sweep was sent, based only on
     what the envelope proves. Pre-P3 runs had no `prefill_cacheable` field and

@@ -25,7 +25,7 @@ import numpy as np
 
 from .html_report import _pretty_ts
 from .metrics import paired_compare
-from .report import (temperature_overrides,prefill_cache_state, combined_score, concurrency_rows, phases_present,
+from .report import (temperature_by_category, temperature_overrides,prefill_cache_state, combined_score, concurrency_rows, phases_present,
                      prefill_rows, report_is_batched, single_rows)
 
 
@@ -200,7 +200,7 @@ def mismatch_chips(a: dict, b: dict) -> list[str]:
     """The pair page's comparability band: what differs between the two
     `results.json` files, in this order — corpus version, sampling
     (greedy vs temperature, per-prompt temperature overrides), reasoning
-    effort, corpus nonce, prefill cacheable, concurrency mode, host, and
+    effort, concurrency mode, corpus nonce, prefill cacheable, host, and
     each `env.notes` key of the union of both files whose value differs or
     is present on only one side. Missing sides render as —. `[]` when
     everything matches. Total: any pair of `results.json` dicts returns a
@@ -215,10 +215,12 @@ def mismatch_chips(a: dict, b: dict) -> list[str]:
     sb = _sampling_label(b)
     if sa != sb:
         chips.append(f"{sa} vs {sb}")
-    ta = temperature_overrides(a, a.get("config") or {})
-    tb = temperature_overrides(b, b.get("config") or {})
+    ta = temperature_by_category(a)
+    tb = temperature_by_category(b)
     if ta != tb:
-        fmt = lambda xs: ", ".join(str(x) for x in xs) or "—"
+        def fmt(m):
+            return ", ".join(f"{c}={','.join(str(x) for x in m[c])}"
+                             for c in sorted(m)) or "—"
         chips.append(f"per-prompt temperature overrides: {fmt(ta)} vs {fmt(tb)}")
     ra = (a.get("config") or {}).get("reasoning_effort")
     rb = (b.get("config") or {}).get("reasoning_effort")

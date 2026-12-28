@@ -13,9 +13,9 @@ the OpenAI chat API so that their timings can be compared directly with
 
 Per-prompt `temperature` is a corpus field (`Prompt.temperature`) and overrides
 the run temperature; `chat_template_kwargs: {"enable_thinking": false}` matches
-basalt-bench's chat-templated prompt with thinking off. `raw` is intentionally
-**not** part of this profile: it stays on the separate long-output raw profile
-(`bb-raw.json` / `raw-corpus/raw.jsonl`).
+basalt-bench's chat-templated prompt with thinking off. Long-output raw
+throughput is a separate measurement and is intentionally not part of this
+profile.
 
 Example:
 

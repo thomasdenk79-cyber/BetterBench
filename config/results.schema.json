@@ -13,7 +13,7 @@
   ],
   "properties": {
     "schema": {
-      "description": "Results schema generation. 1 = pre-deliveries, 2 = update_gaps_ms era. New additive fields do not bump it.",
+      "description": "Results schema generation. 1 = pre-deliveries, 2 = update_gaps_ms era, 3 = measurement provenance (64-hex corpus hash, measurement block, corpus_sources).",
       "type": "integer",
       "minimum": 1
     },
@@ -66,7 +66,14 @@
         "corpus_hash": {
           "description": "Full 64-hex SHA-256 over the corpus content actually used, required from schema 3. Shorter legacy digests occur in schema <=2 envelopes.",
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "minLength": 1
+            }
+          ]
         },
         "max_model_len": {
           "type": [
@@ -74,6 +81,13 @@
             "null"
           ],
           "minimum": 1
+        },
+        "corpus_sources": {
+          "description": "Prompt sources the run actually used (corpus categories and synthetic generators). Required from schema 3.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -129,5 +143,37 @@
     "sample_gate": {
       "type": "object"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema": {
+            "minimum": 3
+          }
+        },
+        "required": [
+          "schema"
+        ]
+      },
+      "then": {
+        "required": [
+          "measurement"
+        ],
+        "properties": {
+          "env": {
+            "required": [
+              "corpus_hash",
+              "corpus_sources"
+            ],
+            "properties": {
+              "corpus_hash": {
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

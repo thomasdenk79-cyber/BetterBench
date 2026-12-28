@@ -389,11 +389,15 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
             res.answer_tokens = comp_tok - rt
             res.reasoning_tokens_source = EXACT_REASONING_SOURCE
 
-    decode_wall = chunk_times[-1] - chunk_times[0]
-    if decode_wall > 0:
-        res.decode_wall_ms = decode_wall * 1000.0
-    if decode_wall > 0 and comp > 1:
-        res.decode_tps = (comp - 1) / decode_wall     # first token belongs to TTFT
+    # Decode wall is first-to-last DELIVERY. With a single delivery (one
+    # burst flush) there is no inter-token gap to measure, and the tiny wall
+    # would fabricate an implausible decode rate; such runs keep total_tps.
+    if n_deliveries > 1:
+        decode_wall = chunk_times[-1] - chunk_times[0]
+        if decode_wall > 0:
+            res.decode_wall_ms = decode_wall * 1000.0
+        if decode_wall > 0 and comp > 1:
+            res.decode_tps = (comp - 1) / decode_wall  # first token belongs to TTFT
     total_wall = t_end - t0
     if total_wall > 0 and comp:
         res.total_tps = comp / total_wall

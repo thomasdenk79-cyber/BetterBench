@@ -37,6 +37,15 @@ def _extra_body(cfg: Config) -> dict | None:
     return body or None
 
 
+def _prompt_temp(cfg: Config, p: Prompt) -> float:
+    """Effective sampling temperature for one prompt: an explicit --greedy
+    run wins over per-prompt temperatures; otherwise the corpus override
+    wins over the run-level temperature."""
+    if cfg.greedy:
+        return 0.0
+    return p.temperature if p.temperature is not None else cfg.effective_temp()
+
+
 def _effective_tokens(r) -> int:
     """The client's token definition (completion_tokens or n_chunks), so the
     weighted aggregates aggregate exactly the population per-run decode_tps
@@ -48,12 +57,13 @@ def _effective_tokens(r) -> int:
 async def _one(endpoint: str, model: str, p: Prompt, cfg: Config,
                rng: random.Random, api_key: str | None = None) -> RunResult:
     msgs = with_nonce(p.messages, nonce(rng)) if cfg.unique_nonce else p.messages
-    temp = p.temperature if p.temperature is not None else cfg.effective_temp()
+    temp = _prompt_temp(cfg, p)
     res = await stream_chat(
         endpoint, model, msgs,
         max_tokens=p.max_tokens,
         temperature=temp,
-        top_p=cfg.top_p, top_k=cfg.top_k, seed=cfg.seed,
+        top_p=cfg.top_p, top_k=cfg.top_k,
+        seed=p.seed if p.seed is not None else cfg.seed,
         category=p.category, prompt_id=p.id, timeout=cfg.timeout_s,
         api_key=api_key, extra_body=_extra_body(cfg))
     res.temperature = temp
@@ -189,6 +199,9 @@ async def concurrency_sweep(endpoint: str, model: str,
                                     else None,
             "decode_tokens": comp_decode,
             "decode_wall_s": decode_wall_s,
+            "cached_share": [r.cached_tokens / r.prompt_tokens for r in ok
+                             if getattr(r, "prompt_tokens", None)
+                             and getattr(r, "cached_tokens", None) is not None],
             "ttft_ms": [r.ttft_ms for r in ok if r.ttft_ms],
             "decode_tps": [r.decode_tps for r in ok if r.decode_tps],
             # Per-request gap series would dwarf the rest of the file at this
@@ -330,6 +343,7 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
     n_failed = 0
     call_temps: list[float] = []
     call_sources: list[str] = []
+    temps_by_cat: dict[str, list[float]] = {}
 
     def med(samples):
         return float(np.median(samples)) if samples else None
@@ -339,11 +353,13 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
         # correct when the box is one server, and the keys are equal when they
         # are not.
         key = api_key_a if ep == endpoint_a else api_key_b
-        temp = p.temperature if p.temperature is not None else cfg.effective_temp()
+        temp = _prompt_temp(cfg, p)
         r = await stream_chat(ep, model, msgs, max_tokens=p.max_tokens,
                              temperature=temp,
                              top_p=cfg.top_p,
-                             top_k=cfg.top_k, seed=cfg.seed, timeout=cfg.timeout_s,
+                             top_k=cfg.top_k,
+                             seed=p.seed if p.seed is not None else cfg.seed,
+                             timeout=cfg.timeout_s,
                              api_key=key, extra_body=_extra_body(cfg))
         r.temperature = temp
         if not r.ok:
@@ -379,6 +395,8 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
             # Provenance covers measured pairs only: warmup and unpaired calls
             # are not measurement runs and must not enter the counts.
             call_temps += [ra.temperature, rb.temperature]
+            temps_by_cat.setdefault(p.category, []).extend(
+                [ra.temperature, rb.temperature])
             call_sources += [getattr(ra, "token_source", None) or "unknown",
                              getattr(rb, "token_source", None) or "unknown"]
             if ra.chunking == "batched" or rb.chunking == "batched":
@@ -409,6 +427,8 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
     return {
         "endpoint_a": endpoint_a, "endpoint_b": endpoint_b, "model": model,
         "token_sources": call_sources, "temperatures": call_temps,
+        "temperatures_by_category": {c: sorted(set(v))
+                                       for c, v in temps_by_cat.items()},
         "pairs": len(a_tps), "decode_tps": tps.as_dict(),
         "gap_median": {**itl.as_dict(), "batched": batched},
         "conf": cfg.conf, "target_mde_pct": cfg.target_mde_pct,

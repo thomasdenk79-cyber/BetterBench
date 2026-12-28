@@ -158,7 +158,8 @@ def _envelope(**env_extra) -> dict:
            "endpoint": "http://x/v1", "model": "m",
            "hardware_source": "client_local",
            "revision": "0" * 40,
-           "corpus_hash": "a" * 64}
+           "corpus_hash": "a" * 64,
+           "corpus_sources": ["corpus:chat"]}
     env.update(env_extra)
     return {"schema": 3, "betterbench_version": "x", "corpus_version": "1.0",
             "config": {}, "env": env,
@@ -402,7 +403,8 @@ def test_schema3_requires_measurement_even_without_single_stream():
             "env": {"endpoint": "http://x/v1", "model": "m",
                     "timestamp": "2026-12-28T00:00:00Z",
                     "host": "h", "hardware_source": "client_local",
-                    "revision": "a" * 40, "corpus_hash": "b" * 64}}
+                    "revision": "a" * 40, "corpus_hash": "b" * 64,
+                    "corpus_sources": ["corpus:x"]}}
     prefill_only = {**base, "prefill": [{"target_depth": 2000}]}
     assert any("measurement block missing" in x for x in validate_results(prefill_only))
     with_m = {**prefill_only, "measurement": {"timing": "client_http_stream",
@@ -544,3 +546,36 @@ def test_temperature_overrides_exclude_inherited_run_temperature():
                                  "struct": [{"temperature": 0.0}]}}
     assert temperature_overrides(results, {"temperature": 0.6}) == [0.0]
     assert temperature_overrides(results, {"greedy": True}) == [0.6]
+
+
+def test_greedy_run_overrides_per_prompt_temperature(monkeypatch):
+    import asyncio
+    from betterbench import runner
+    from betterbench.client import RunResult
+    from betterbench.config import Config
+    from betterbench.corpus import Prompt
+
+    seen = []
+
+    async def fake(endpoint, model, msgs, **kw):
+        seen.append(kw["temperature"])
+        return RunResult(ok=True, category="conv", prompt_id="c",
+                         ttft_ms=1.0, prompt_tokens=10, completion_tokens=1)
+
+    monkeypatch.setattr(runner, "stream_chat", fake)
+    p = Prompt("c", "conv", "short", "medium", 1200,
+               [{"role": "user", "content": "a"}], 0.6)
+    asyncio.run(runner._one("http://x/v1", "m", p, Config(greedy=True),
+                            __import__("random").Random()))
+    assert seen == [0.0]
+
+
+def test_schema_json_conditional_gen3_and_enum_equality():
+    import json as _json
+    from betterbench.schema_check import schema_path
+    doc = _json.loads(schema_path().read_text())
+    enum = doc["properties"]["measurement"]["properties"]["tokenization"]["enum"]
+    assert set(enum) == {"server_usage", "local_fallback", "mixed", "unknown"}
+    assert "pattern" not in doc["properties"]["env"]["properties"]["corpus_hash"] \
+        or "anyOf" in doc["properties"]["env"]["properties"]["corpus_hash"]
+    assert "allOf" in doc

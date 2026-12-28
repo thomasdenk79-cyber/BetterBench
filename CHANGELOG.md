@@ -29,8 +29,6 @@
   decode corpus is kept warm. Results schema bumped to 3 (64-hex corpus
   hash and the measurement block required from schema 3).
 
-### Added
-
 - **Multi-turn prefix-cache sweep.** `betterbench run --cache` (or
   `--with-cache` to append onto a full run) measures the
   way an agent stresses a prefix cache: each session opens with a long fresh

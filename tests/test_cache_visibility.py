@@ -216,3 +216,14 @@ def test_sampling_header_exposes_per_prompt_temperature_overrides():
                                             "struct": [{"ok": True, "temperature": 0.0}]}})
     assert "per-prompt temperature overrides" in md
     assert "0.0" in md
+
+
+def test_single_delivery_burst_has_no_decode_rate():
+    """One delivery flush has no inter-token gap: decode_tps/decode_wall must
+    stay unset instead of fabricating a huge rate from a tiny wall."""
+    tl = _Timeline()
+    tl.times = [0.0]
+    r = _finalize(RunResult(ok=True), tl, 0.0, 0.02,
+                  {"prompt_tokens": 100, "completion_tokens": 685})
+    assert r.decode_tps is None
+    assert r.decode_wall_ms is None

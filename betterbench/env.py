@@ -60,8 +60,10 @@ def git_revision() -> str | None:
             return None
         # Uncommitted changes are not the recorded commit: mark the tree dirty
         # instead of silently attributing a modified tree to the clean SHA.
-        dirty = subprocess.run(["git", "-C", str(here), "status", "--porcelain"],
-                               capture_output=True, text=True, timeout=5)
+        dirty = subprocess.run(
+            ["git", "-C", str(here.parent), "status", "--porcelain", "--",
+             "betterbench", "config", "tests"],
+            capture_output=True, text=True, timeout=5)
         if dirty.returncode == 0 and dirty.stdout.strip():
             rev += "-dirty"
         return rev

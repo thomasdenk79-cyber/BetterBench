@@ -16,7 +16,8 @@ import statistics
 from datetime import datetime
 
 from . import __version__
-from .report import (temperature_overrides, DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
+from .report import (prefill_hot_note, temperature_overrides,
+                     DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
                      combined_score, concurrency_rows, has_reasoning_evidence,
                      phases_present, prefill_cache_state, prefill_rows,
                      provenance_warnings, reasoning_rows, report_is_batched,
@@ -89,13 +90,17 @@ def _header(results, cfg, env, data=None) -> str:
         chips.append(_chip(_esc(pre)))
     if cfg.get("greedy") or cfg.get("temperature") is not None:
         chips.insert(2, _chip(_esc(sampling)))
-    if temperature_overrides(results, cfg):
+    _overrides = temperature_overrides(results, cfg)
+    if _overrides:
         chips.append(_chip("per-prompt temperature overrides: " +
-                           ", ".join(str(t) for t in temperature_overrides(results, cfg))))
+                           ", ".join(str(x) for x in _overrides)))
     if cfg.get("reasoning_effort") is not None:
         chips.insert(-1, _chip(f"requested reasoning effort: {_esc(cfg['reasoning_effort'])}"))
     hits = cache_hits(results)
-    if hits:
+    if hits and prefill_cache_state(cfg) == "warm" and results.get("prefill"):
+        chips.append(_chip(f"{hits} from server prefix cache "
+                           f"(expected with --prefill-cacheable)"))
+    elif hits:
         chips.append(_chip(f"\u26a0\ufe0f {hits} from server prefix cache \u2014 not cold",
                            "var(--s2)"))
     if results.get("single_stream") and cfg.get("runs_per_category") is not None:
@@ -434,13 +439,7 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
             body))
         if _hot:
             depths = ", ".join(f"~{int(d['target_depth']):,}" for d in _hot)
-            if prefill_cache_state(cfg) == "legacy":
-                nonce_txt = ("Those legacy passes may have sent byte-identical prompts "
-                             "(no per-pass nonce was recorded).")
-            else:
-                nonce_txt = ("Each pass should already carry a fresh nonce (only "
-                             "--prefill-cacheable sends a cacheable prompt); a persistent "
-                             "KV tier (RAM/SSD) can still serve a warm prefix across passes.")
+            nonce_txt = prefill_hot_note(cfg)
             out.append(f"<p><strong>⚠️ At {depths} tokens the server reported ≥50% of "
                        f"prompt tokens as prefix-cache hits: those rows measure cache "
                        f"reuse, not prompt processing.</strong> {_esc(nonce_txt)}</p>")

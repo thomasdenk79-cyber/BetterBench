@@ -485,3 +485,40 @@ def test_git_revision_marks_dirty_tree():
         assert env_mod.git_revision() == "a" * 40 + "-dirty"
     finally:
         env_mod.subprocess.run = real_run
+
+
+def test_cache_turns_without_prompt_tokens_still_count_unknown():
+    legacy = {"cache": {"sessions": [{"turns": [{"prompt_tokens": None},
+                                                {"token_source": "server_usage"}]}]}}
+    m = build_measurement(legacy)
+    assert m["token_source_runs"].get("unknown") == 1
+    assert m["token_source_runs"].get("server_usage") == 1
+    assert m["tokenization"] == "unknown"
+
+
+def test_paired_ab_provenance_counts_only_counted_pairs(monkeypatch):
+    """Warmup and unpaired calls are not measurement runs: with warmup they
+    must not inflate token_sources/temperatures beyond 2 per counted pair."""
+    import asyncio
+    from betterbench import runner
+    from betterbench.client import RunResult
+    from betterbench.config import Config
+    from betterbench.corpus import Prompt
+
+    async def fake(endpoint, model, msgs, **kw):
+        r = RunResult(ok=True, category="x", prompt_id="p", ttft_ms=1.0,
+                      prompt_tokens=10, completion_tokens=10, decode_tps=10.0,
+                      update_gaps_ms=[10.0])
+        r.token_source = "server_usage"
+        return r
+
+    monkeypatch.setattr(runner, "stream_chat", fake)
+    corpus = {"conv": [Prompt("c", "conv", "short", "medium", 1200,
+                              [{"role": "user", "content": "a"}], 0.6)]}
+    ab = asyncio.run(runner.paired_ab("http://a/v1", "http://b/v1", "m", corpus,
+                                      Config(temperature=0.7, warmup=2,
+                                             ab_max_pairs=1, ab_min_pairs=1),
+                                      log=lambda *a: None))
+    assert ab["pairs"] == 1
+    assert ab["token_sources"] == ["server_usage", "server_usage"]
+    assert ab["temperatures"] == [0.6, 0.6]

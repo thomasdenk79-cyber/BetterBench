@@ -449,9 +449,10 @@ def build_measurement(results: dict) -> dict:
     cache = results.get("cache")
     if isinstance(cache, dict):
         for sess in cache.get("sessions", []) or []:
+            # Every recorded turn is a measured call (cache_sweep only appends
+            # successful turns); a legacy turn without token_source — even one
+            # whose prompt_tokens the server never reported — is unknown.
             for turn in sess.get("turns", []) or []:
-                if turn.get("prompt_tokens") is None and "token_source" not in turn:
-                    continue
                 ts = turn.get("token_source") or "unknown"
                 counts[ts] = counts.get(ts, 0) + 1
     # Paired A/B envelopes: per-call sources when recorded; legacy files only
@@ -806,9 +807,13 @@ def render_ab_markdown(ab: dict) -> str:
     effort = (ab.get("config") or {}).get("reasoning_effort")
     if effort is not None:
         L.append(f"- **requested reasoning effort**: {effort}")
-    temps = sorted({float(x) for x in ab.get("temperatures") or []})
+    temps = sorted({float(x) for x in (ab.get("temperatures") or []) if x is not None})
     if temps:
         L.append("- **per-prompt temperatures**: " + ", ".join(str(x) for x in temps))
+    meas = ab.get("measurement") or {}
+    if meas.get("tokenization"):
+        L.append(f"- **measurement**: {meas.get('timing', '?')} · "
+                 f"tokenization {meas['tokenization']}")
     srcs = ab.get("token_sources") or []
     if srcs:
         from collections import Counter

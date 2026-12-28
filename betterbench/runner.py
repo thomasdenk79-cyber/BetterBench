@@ -345,9 +345,7 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
                              top_p=cfg.top_p,
                              top_k=cfg.top_k, seed=cfg.seed, timeout=cfg.timeout_s,
                              api_key=key, extra_body=_extra_body(cfg))
-        if r.ok:
-            call_temps.append(temp)
-            call_sources.append(getattr(r, "token_source", None) or "unknown")
+        r.temperature = temp
         if not r.ok:
             # A pair only counts when BOTH calls succeed, so a mis-keyed
             # endpoint 401s every call and the sweep would otherwise end as a
@@ -378,6 +376,11 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
                 and ma is not None and mb is not None:
             a_tps.append(ra.decode_tps); b_tps.append(rb.decode_tps)
             a_itl.append(ma); b_itl.append(mb)
+            # Provenance covers measured pairs only: warmup and unpaired calls
+            # are not measurement runs and must not enter the counts.
+            call_temps += [ra.temperature, rb.temperature]
+            call_sources += [getattr(ra, "token_source", None) or "unknown",
+                             getattr(rb, "token_source", None) or "unknown"]
             if ra.chunking == "batched" or rb.chunking == "batched":
                 batched = True
         if len(a_tps) >= cfg.ab_min_pairs:

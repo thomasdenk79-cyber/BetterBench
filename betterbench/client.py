@@ -51,6 +51,16 @@ from typing import Any
 CHUNK_TOKEN_TOL = 0.02
 CHUNK_TOKEN_SLACK = 2
 
+# Explicit abort signals are not normal completions. BetterBench 0.6.0 counted
+# streams with partial content plus finish_reason abort/server_interrupted as
+# ok=True; fail closed so partial/aborted output cannot enter an aggregate.
+ABORT_FINISH_REASONS = {
+    "abort": "aborted_finish",
+    "server_interrupted": "server_interrupted_finish",
+}
+EXACT_REASONING_SOURCE = "usage.completion_tokens_details.reasoning_tokens"
+
+
 # SSE messages closer together than this arrived in the same delivery. A gap
 # this small would be 1,000+ tok/s on one stream, which no decoder sustains;
 # what it actually measures is the client parsing a burst of messages that came
@@ -219,6 +229,12 @@ class RunResult:
     answer_chunks: int | None = None
     reasoning_tokens_est: int | None = None
     answer_tokens_est: int | None = None
+    # Exact server-reported split when usage.completion_tokens_details carries
+    # a valid reasoning_tokens count; independent of the character-proportion
+    # `_est` fields, which stay unchanged for existing report readers.
+    reasoning_tokens: int | None = None
+    answer_tokens: int | None = None
+    reasoning_tokens_source: str | None = None
     truncated_in_reasoning: bool = False
     wall_ms: float | None = None
     error: str | None = None
@@ -318,6 +334,13 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
     if res.n_chunks == 0:
         res.error = res.error or "no content chunks received"
         return res
+    if res.finish_reason in ABORT_FINISH_REASONS:
+        res.ok = False
+        res.error = (
+            f"non-normal finish_reason={res.finish_reason} "
+            f"({ABORT_FINISH_REASONS[res.finish_reason]})"
+        )
+        return res
 
     res.ttft_ms = (chunk_times[0] - t0) * 1000.0
     # Prompt-processing throughput: prompt tokens / TTFT. TTFT includes a small
@@ -338,6 +361,18 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
                                                             n_deliveries)
     res.chunk_token_mismatch = (res.chunking == "batched")   # kept for old readers
     _resolve_split(res, tl, t0, comp)
+    details = usage.get("completion_tokens_details") if usage else None
+    if isinstance(details, dict):
+        rt = details.get("reasoning_tokens")
+        comp_tok = res.completion_tokens
+        if (
+            isinstance(rt, int) and not isinstance(rt, bool)
+            and isinstance(comp_tok, int) and not isinstance(comp_tok, bool)
+            and 0 <= rt <= comp_tok
+        ):
+            res.reasoning_tokens = rt
+            res.answer_tokens = comp_tok - rt
+            res.reasoning_tokens_source = EXACT_REASONING_SOURCE
 
     decode_wall = chunk_times[-1] - chunk_times[0]
     if decode_wall > 0 and comp > 1:
@@ -431,6 +466,24 @@ def stream_chat_sync(base_url: str, model: str, messages: list[dict], *,
                 obj = json.loads(data)
             except json.JSONDecodeError:
                 continue
+            if obj.get("error") is not None:
+                err = obj["error"]
+                if isinstance(err, dict):
+                    etype = err.get("type")
+                    emsg = err.get("message")
+                    if isinstance(etype, str) and isinstance(emsg, str):
+                        detail = f"{etype}: {emsg}"
+                    else:
+                        detail = json.dumps(err, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                elif isinstance(err, str):
+                    detail = err
+                else:
+                    detail = json.dumps(err, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                res.ok = False
+                res.error = f"SSE error event: {detail}"
+                res.wall_ms = (time.perf_counter() - t0) * 1000.0
+                res.n_chunks = len(tl.times)
+                return res
             if obj.get("usage"):
                 usage = obj["usage"]
             choices = obj.get("choices") or []

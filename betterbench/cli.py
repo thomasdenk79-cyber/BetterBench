@@ -48,6 +48,17 @@ def _non_negative_int(value: str) -> int:
     return int(value)
 
 
+def _json_object(value: str) -> dict:
+    try:
+        obj = json.loads(value)
+    except json.JSONDecodeError as e:
+        raise argparse.ArgumentTypeError(f"expected a JSON object, got {value!r}: {e}")
+    if not isinstance(obj, dict):
+        raise argparse.ArgumentTypeError(
+            f"expected a JSON object, got {type(obj).__name__}")
+    return obj
+
+
 def _load(cfg_path, overrides: dict) -> Config:
     cfg = Config.load(cfg_path)
     for k, v in overrides.items():
@@ -165,6 +176,8 @@ def cmd_run(args):
         "cache_seed_tokens": args.cache_seed_tokens,
         "cache_reply_max_tokens": args.cache_reply_tokens,
         "concurrency_multiturn": args.concurrency_multiturn or None,
+        "unique_nonce": args.unique_nonce,
+        "chat_template_kwargs": args.chat_template_kwargs,
         **_phase_overrides(args),
     })
     phases = [name for name, field in PHASES.items() if getattr(cfg, field)]
@@ -291,6 +304,8 @@ def cmd_ab(args):
         "greedy": True if not args.sampled else None,   # A/B defaults to greedy
         "reasoning_effort": args.reasoning_effort,
         "target_mde_pct": args.mde, "ab_max_pairs": args.max_pairs, "seed": args.seed,
+        "unique_nonce": args.unique_nonce,
+        "chat_template_kwargs": args.chat_template_kwargs,
     })
     corpus = load_corpus(args.corpus, args.categories)
     # An A/B result that doesn't record which box, which GPU or which day it ran
@@ -377,6 +392,15 @@ def main(argv=None):
                         f"(default {Config().warmup}; {QUICK_WARMUP} under --quick)")
     r.add_argument("--seed", type=int)
     r.add_argument("--greedy", action="store_true", help="temperature=0 (reproducibility)")
+    nonce = r.add_mutually_exclusive_group()
+    nonce.add_argument("--unique-nonce", dest="unique_nonce", action="store_true",
+                       default=None,
+                       help="prepend a unique nonce per request (cold prefix cache)")
+    nonce.add_argument("--no-unique-nonce", dest="unique_nonce", action="store_false",
+                       default=None,
+                       help="keep the exact prompt text without a nonce (e.g. shared reference fixture)")
+    r.add_argument("--chat-template-kwargs", type=_json_object, metavar="JSON",
+                   help='JSON object merged into the request body as chat_template_kwargs, e.g. \'{"enable_thinking": false}\' (overrides config file)')
     # Phase selection. Naming any phase runs only the phases named, so
     # `--prefill` is the whole command for "just re-measure prompt processing".
     phase = r.add_argument_group(
@@ -449,6 +473,15 @@ def main(argv=None):
     ab.add_argument("--max-pairs", type=int, default=200)
     ab.add_argument("--seed", type=int)
     ab.add_argument("--sampled", action="store_true", help="keep sampling (default greedy)")
+    ab_nonce = ab.add_mutually_exclusive_group()
+    ab_nonce.add_argument("--unique-nonce", dest="unique_nonce", action="store_true",
+                          default=None,
+                          help="prepend a unique nonce per request (cold prefix cache)")
+    ab_nonce.add_argument("--no-unique-nonce", dest="unique_nonce", action="store_false",
+                          default=None,
+                          help="keep the exact prompt text without a nonce (e.g. shared reference fixture)")
+    ab.add_argument("--chat-template-kwargs", type=_json_object, metavar="JSON",
+                    help='JSON object merged into the request body as chat_template_kwargs (overrides config file)')
     ab.add_argument("--api-key-a", default=None,
                     help="'Authorization: Bearer KEY' for endpoint A "
                          "(or $BETTERBENCH_API_KEY)")

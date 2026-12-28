@@ -114,3 +114,48 @@ def test_legacy_no_nonce_config_is_not_labelled_cold_per_pass():
                                 "prefill": []})
     assert "cold (fresh nonce per pass" in explicit
     assert "legacy pre-P3 run" not in explicit
+
+
+def test_warm_prefill_is_never_labelled_cold():
+    """prefill_cacheable=true is a deliberate warm measurement; markdown must
+    say warm even though the decode corpus still uses a nonce."""
+    from betterbench.report import render_markdown
+    warm = render_markdown({"corpus_version": "1",
+                            "config": {"unique_nonce": True,
+                                       "prefill_cacheable": True},
+                            "prefill": [{"target_depth": 8000,
+                                         "prompt_tokens": [8000],
+                                         "cached_tokens": [7900],
+                                         "ttft_ms": [40], "pp_tps": [200]}]})
+    assert "warm (deliberately cacheable" in warm
+    assert "cold (fresh nonce per pass" not in warm
+    assert "corpus prefix-cache: cold (nonce)" in warm
+
+
+def test_legacy_without_unique_nonce_field_is_not_labelled_cold():
+    """A legacy envelope with an empty config cannot prove cold prefill."""
+    from betterbench.report import render_markdown
+    legacy = render_markdown({"corpus_version": "1", "config": {}, "prefill": []})
+    assert "legacy pre-P3 run" in legacy
+    assert "cold (fresh nonce per pass" not in legacy
+
+
+def test_html_prefill_caption_and_chip_follow_cacheable_state():
+    from betterbench.html_report import _tables, _header
+    pre = [{"target_depth": 8000, "skipped": False, "prompt_tokens_med": 8000,
+            "ttft_p50": 40, "pp_low1": 190, "pp_med": 200, "pp_p99": 210,
+            "pp_n": 1, "cached_share_med": 0.98, "cacheable": True,
+            "pp_tail_ok": False}]
+    warm = "".join(_tables([], [], pre, {}, cfg={"prefill_cacheable": True,
+                                                 "unique_nonce": True}))
+    assert "warm (deliberately cacheable)" in warm
+    assert "cold prefix cache" not in warm
+    legacy = "".join(_tables([], [], pre, {}, cfg={}))
+    assert "legacy pre-P3" in legacy
+    cold = "".join(_tables([], [], pre, {}, cfg={"prefill_cacheable": False,
+                                                 "unique_nonce": True}))
+    assert "cold prefix cache" in cold
+    header = _header({"prefill": [{}]},
+                     {"prefill_cacheable": True, "unique_nonce": True}, {})
+    assert "prefill: warm (deliberately cacheable)" in header
+    assert "corpus prefix cache: cold (nonce)" in header

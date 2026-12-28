@@ -406,6 +406,10 @@ def build_measurement(results: dict) -> dict:
         tokenization = "local_fallback"
     elif set(counts) <= {"server_usage", "local_fallback"}:
         tokenization = "mixed"
+    elif "unknown" in counts:
+        # Any unrecorded token source makes the headline unknown; "mixed"
+        # would overstate how well the rates are provenance-tracked.
+        tokenization = "unknown"
     else:
         tokenization = "mixed"
     return {
@@ -451,14 +455,19 @@ def render_markdown(results: dict) -> str:
     # concurrency-only run it would be a number nothing was measured with.
     if results.get("single_stream"):
         bits.append(f"**passes/cat**: {cfg.get('runs_per_category')}")
-    bits.append(f"prefix-cache: {'cold (nonce)' if cfg.get('unique_nonce') else 'warm'}")
+    bits.append(f"corpus prefix-cache: {'cold (nonce)' if cfg.get('unique_nonce') else 'warm'}")
     if cfg.get("prefill_cacheable"):
-        pass   # deliberately warm; the header already says so
-    elif "prefill_cacheable" not in cfg and cfg.get("unique_nonce") is False:
-        # Pre-P3 results with --no-unique-nonce sent byte-identical prefill
-        # prompts: calling them a cold per-pass nonce would be a false claim.
-        bits.append("**prefill**: legacy pre-P3 run (corpus nonce also applied "
-                    "to prefill — prefix-cache hits possible)")
+        # Deliberately warm: never call this cold. The cache-hit warning below
+        # still applies, and the prefill table caption says warm as well.
+        bits.append("**prefill**: warm (deliberately cacheable — prefix-cache "
+                    "reuse is the measurement target)")
+    elif "prefill_cacheable" not in cfg:
+        # Pre-P3 results predate the field. With unique_nonce=false (or an
+        # absent/empty config) the prefill prompts were byte-identical, so
+        # warmth cannot be proven and "cold" would be a false claim.
+        bits.append("**prefill**: legacy pre-P3 run (warmth not provable; with "
+                    "unique_nonce=false the corpus nonce also applied to "
+                    "prefill — prefix-cache hits possible)")
     else:
         bits.append("**prefill**: cold (fresh nonce per pass, independent of the corpus nonce)")
     hits = cache_hits(results)

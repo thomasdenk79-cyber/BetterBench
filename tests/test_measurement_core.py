@@ -276,3 +276,13 @@ def test_run_writes_measurement_and_provenance(server, tmp_path, monkeypatch,
     assert any(r.get("token_source") == "server_usage"
                for recs in results["single_stream"].values() for r in recs)
     assert validate_results(results) == []
+
+
+def test_unknown_token_source_makes_tokenization_unknown():
+    """An unrecorded token source next to known ones must not be headlined
+    as 'mixed' (which overstates provenance tracking)."""
+    results = {"prefill": [{"target_depth": 2000,
+                            "token_sources": ["server_usage", "unknown"]}]}
+    m = build_measurement(results)
+    assert m["tokenization"] == "unknown"
+    assert m["token_source_runs"] == {"server_usage": 1, "unknown": 1}

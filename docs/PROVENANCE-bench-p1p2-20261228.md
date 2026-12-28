@@ -1,7 +1,7 @@
 # Measurement-core and provenance changes (2026-12-28)
 
 Based on `GGZ14/BetterBench` `fee1c80` (v26.12.2.2). A scoped commit
-series (P1-P13; see `git log origin/main..HEAD`):
+series (P1-P17; see `git log origin/main..HEAD`):
 
 1. Restore the measurement core: per-run `token_source`, decode-wall token-weighted
    aggregate and end-to-end wall rate, multi-turn cache/provenance helpers,
@@ -29,7 +29,7 @@ the cold-per-pass nonce makes that failure visible in the report.
 
 ## Validation
 
-- `pytest -q`: 254 passed, including golden HTML, schema, legacy-envelope
+- `pytest -q`: 257 passed, including golden HTML, schema, legacy-envelope
   compatibility, cold-prefill wiring and measurement-block tests.
 - Real-server smoke on Qwen4-35B-A3B (`--no-unique-nonce`): 0% prefix-cache
   hits at every prefill depth (2k/8k/16k/32k/64k), TTFT 675 ms at 1527 tokens

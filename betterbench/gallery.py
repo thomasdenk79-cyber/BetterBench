@@ -199,8 +199,8 @@ def _sampling_label(res: dict) -> str:
 def mismatch_chips(a: dict, b: dict) -> list[str]:
     """The pair page's comparability band: what differs between the two
     `results.json` files, in this order — corpus version, sampling
-    (greedy vs temperature, per-prompt temperature overrides, corpus nonce,
-    prefill cacheable), reasoning effort, concurrency mode, host, and
+    (greedy vs temperature, per-prompt temperature overrides), reasoning
+    effort, corpus nonce, prefill cacheable, concurrency mode, host, and
     each `env.notes` key of the union of both files whose value differs or
     is present on only one side. Missing sides render as —. `[]` when
     everything matches. Total: any pair of `results.json` dicts returns a

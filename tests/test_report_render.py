@@ -289,3 +289,16 @@ def test_html_parity_weighted_decode_and_prefill_cache_columns():
     assert "prefix-cache hit (med)" in html and "99%" in html
     assert "⚠️ At ~8,000 tokens" in html
     assert "measure cache reuse" in html
+
+
+def test_ab_markdown_flattens_mapping_token_sources():
+    from betterbench.report import render_ab_markdown
+    ab = {"endpoint_a": "http://a/v1", "endpoint_b": "http://b/v1", "model": "m",
+          "pairs": 1, "paired_cv": 0.0, "pairs_needed_for_mde": 1,
+          "target_mde_pct": 1.0, "decode_tps": {}, "gap_median": {},
+          "token_sources": {"a": ["server_usage"], "b": ["local_fallback"]},
+          "measurement": {"timing": "client_http_stream",
+                          "tokenization": "mixed"}}
+    md = render_ab_markdown(ab)
+    assert "server_usage=1" in md and "local_fallback=1" in md
+    assert "tokenization mixed" in md

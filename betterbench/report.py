@@ -815,6 +815,8 @@ def render_ab_markdown(ab: dict) -> str:
         L.append(f"- **measurement**: {meas.get('timing', '?')} · "
                  f"tokenization {meas['tokenization']}")
     srcs = ab.get("token_sources") or []
+    if isinstance(srcs, dict):
+        srcs = [x for lst in srcs.values() for x in (lst or [])]
     if srcs:
         from collections import Counter
         counts = Counter(srcs)

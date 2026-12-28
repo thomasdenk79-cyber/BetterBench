@@ -612,3 +612,13 @@ def test_reasoning_only_run_counts_as_never_answered():
              "ttfa_ms": None, "truncated_in_reasoning": False}]
     row = reasoning_rows({"single_stream": {"chat": recs}})[0]
     assert row["never_answered"] == 1
+
+
+def test_run_gaps_ms_ignores_invalid_usage_counts():
+    from betterbench.report import run_gaps_ms
+    assert run_gaps_ms({"itl_ms": [10.0], "completion_tokens": "85",
+                        "n_chunks": 17}) == [10.0]
+    assert run_gaps_ms({"itl_ms": [10.0], "completion_tokens": True,
+                        "n_chunks": 17}) == [10.0]
+    assert run_gaps_ms({"itl_ms": [10.0], "completion_tokens": 85,
+                        "n_chunks": 17}) == [50.0]

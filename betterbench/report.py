@@ -20,8 +20,11 @@ def run_gaps_ms(r: dict) -> list[float]:
     if gaps is not None:
         return gaps
     itl = r.get("itl_ms") or []
-    comp, n = r.get("completion_tokens"), r.get("n_chunks")
-    if itl and comp and n:
+    _ct = r.get("completion_tokens")
+    comp = (_ct if isinstance(_ct, int) and not isinstance(_ct, bool)
+            and _ct > 0 else None)
+    n = r.get("n_chunks")
+    if itl and comp and isinstance(n, int) and not isinstance(n, bool) and n > 0:
         return [x * comp / n for x in itl]
     return list(itl)
 

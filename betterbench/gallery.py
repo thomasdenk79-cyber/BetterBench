@@ -214,6 +214,11 @@ def mismatch_chips(a: dict, b: dict) -> list[str]:
     sb = _sampling_label(b)
     if sa != sb:
         chips.append(f"{sa} vs {sb}")
+    ta = temperature_overrides(a, a.get("config") or {})
+    tb = temperature_overrides(b, b.get("config") or {})
+    if ta != tb:
+        fmt = lambda xs: ", ".join(str(x) for x in xs) or "—"
+        chips.append(f"per-prompt temperature overrides: {fmt(ta)} vs {fmt(tb)}")
     ra = (a.get("config") or {}).get("reasoning_effort")
     rb = (b.get("config") or {}).get("reasoning_effort")
     if ra != rb:

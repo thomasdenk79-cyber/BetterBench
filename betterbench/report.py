@@ -98,17 +98,14 @@ def _category_row(cat: str, recs: list[dict]) -> dict:
     ok = [r for r in recs if r.get("ok")]
     n_ok = len(ok)
     tot_chunks = int(np.sum(chunks)) if chunks else 0
-    # Token-weighted decode aggregate: sum(completion_tokens)/sum(decode_wall)
-    # over the runs that recorded both. Median-of-per-run-rates answers a
-    # different question (typical run); this one answers "tokens per decode
-    # second across the category" and is the headline the review asked for.
-    # Fallback runs have no server completion_tokens: their local chunk count
-    # is the only token evidence, so it stays in the numerator together with
-    # their decode wall time instead of diluting the weighted rate.
+    # Token-weighted decode aggregate over the eligible runs, with the same
+    # token definition as per-run decode_tps in client.py
+    # (completion_tokens or n_chunks, minus the first token): median-of-rates
+    # answers "typical run", this answers "decode tokens per decode second
+    # across the category". Mirroring the client expression keeps a
+    # zero-token usage record with chunks in both populations.
     def _eff_tokens(r):
-        if r.get("token_source") == "local_fallback":
-            return r.get("n_chunks") or 0
-        return r.get("completion_tokens") or 0
+        return r.get("completion_tokens") or r.get("n_chunks") or 0
     # Same population and token definition as per-run decode_tps
     # ((tokens - 1) / decode_wall): eligible runs have a decode wall and more
     # than one token; the first token belongs to TTFT.

@@ -453,3 +453,35 @@ def test_cache_and_ab_provenance_are_counted():
     m3 = build_measurement(known_ab)
     assert m3["token_source_runs"] == {"server_usage": 1, "local_fallback": 1}
     assert m3["tokenization"] == "mixed"
+
+
+def test_zero_token_usage_record_uses_chunk_count_like_client():
+    """client.py computes per-run decode from `completion_tokens or n_chunks`;
+    a server_usage record with 0 tokens but chunks must enter the weighted
+    aggregate with that same definition."""
+    from betterbench.report import _category_row
+    recs = [{"ok": True, "token_source": "server_usage", "completion_tokens": 0,
+             "n_chunks": 101, "decode_wall_ms": 1000.0, "ttft_ms": 10.0}]
+    row = _category_row("chat", recs)
+    assert row["decode_weighted"] == 100.0, row["decode_weighted"]
+
+
+def test_git_revision_marks_dirty_tree():
+    import subprocess
+    from betterbench import env as env_mod
+    real_run = subprocess.run
+
+    def fake(cmd, **kw):
+        class R: pass
+        r = R(); r.stdout = ""
+        if "rev-parse" in cmd:
+            r.stdout = "a" * 40 + "\n"
+        elif "status" in cmd:
+            r.stdout = " M betterbench/report.py\n"
+        return r
+
+    env_mod.subprocess.run = fake
+    try:
+        assert env_mod.git_revision() == "a" * 40 + "-dirty"
+    finally:
+        env_mod.subprocess.run = real_run

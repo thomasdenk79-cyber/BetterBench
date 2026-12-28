@@ -38,11 +38,11 @@ def _extra_body(cfg: Config) -> dict | None:
 
 
 def _effective_tokens(r) -> int:
-    """Server completion_tokens when present; otherwise the local chunk count
-    of fallback runs, whose decode wall time still counts in the aggregate."""
-    if getattr(r, "token_source", None) == "local_fallback":
-        return getattr(r, "n_chunks", None) or 0
-    return getattr(r, "completion_tokens", None) or 0
+    """The client's token definition (completion_tokens or n_chunks), so the
+    weighted aggregates aggregate exactly the population per-run decode_tps
+    was computed on — including fallback runs and zero-token usage records."""
+    return (getattr(r, "completion_tokens", None)
+            or getattr(r, "n_chunks", None) or 0)
 
 
 async def _one(endpoint: str, model: str, p: Prompt, cfg: Config,
@@ -172,9 +172,9 @@ async def concurrency_sweep(endpoint: str, model: str,
                  and _effective_tokens(r) > 1]
         comp_decode = sum(_effective_tokens(r) - 1 for r in _elig)
         # Two aggregates, deliberately separate (review R6): the token-weighted
-        # decode rate sum(completion_tokens)/sum(decode_wall) — queueing and
-        # inter-request pauses excluded, comparable across levels — and the
-        # end-to-end wall value comp/wall, which includes them. aggregate_tps
+        # decode rate sum((tokens-1))/sum(decode_wall) over eligible runs —
+        # queueing and inter-request pauses excluded, comparable across levels —
+        # and the end-to-end wall value comp/wall, which includes them. aggregate_tps
         # keeps its historical name/value for old readers; end_to_end_tps is
         # the explicit label.
         decode_wall_s = sum((getattr(r, "decode_wall_ms", None) or 0.0)

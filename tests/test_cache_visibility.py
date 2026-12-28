@@ -58,3 +58,20 @@ def test_markdown_header_warns_only_on_a_hit():
     warm = render_markdown({**base, "single_stream": {"code": [{"cached_tokens": 9}]}})
     assert "not cold" in warm
     assert "not cold" not in render_markdown({**base, "single_stream": {"code": [{"cached_tokens": 0}]}})
+
+
+def test_prefill_shows_cached_share_and_warns_on_a_warm_sweep():
+    """A prefill row served mostly from the prefix cache times lookups, not
+    prompt processing: report the share per depth and call it out."""
+    from betterbench.report import render_markdown
+    base = {"corpus_version": "1", "config": {"unique_nonce": False, "temperature": 0.7}}
+    warm = {**base, "prefill": [{"target_depth": 8000, "prompt_tokens": [8000, 8000],
+                                 "ttft_ms": [40, 42], "pp_tps": [200, 190],
+                                 "cached_tokens": [7900, 7900], "cacheable": False}]}
+    md = render_markdown(warm)
+    assert "prefix-cache hit (med)" in md and "99%" in md
+    assert "measure cache reuse" in md
+    cold = {**base, "prefill": [{"target_depth": 8000, "prompt_tokens": [8000, 8000],
+                                 "ttft_ms": [400, 420], "pp_tps": [20, 19],
+                                 "cached_tokens": [0, 0], "cacheable": False}]}
+    assert "measure cache reuse" not in render_markdown(cold)

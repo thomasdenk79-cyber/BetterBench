@@ -216,7 +216,10 @@ async def prefill_sweep(endpoint: str, model: str, cfg: Config, log=print,
 
     The nonce RNG is seeded from OS entropy, so no two invocations send the
     same prompt: a lane that keeps its cache warm between runs (a RAM/SSD KV
-    tier) has nothing from a previous run to serve back.
+    tier) has nothing from a previous run to serve back. This is independent of
+    `unique_nonce`, which decorates only the decode corpus: the prefill sweep
+    stays honest even with `--no-unique-nonce`. `prefill_cacheable` is the one
+    deliberate exception and sends the identical prompt every pass.
     """
     # Entropy-seeded on purpose: a fixed seed replays the same nonces, hence the
     # same prompts, on every run, and a persistent KV tier (RAM/SSD) would serve
@@ -240,10 +243,10 @@ async def prefill_sweep(endpoint: str, model: str, cfg: Config, log=print,
 
         async def one():
             # A fresh nonce per pass reseeds the body as well as tagging the
-            # front, so no block of this prompt has been seen before; None
-            # asks for the identical, cacheable prompt every time.
+            # front, so no block of this prompt has been seen before. Only
+            # `prefill_cacheable` asks for the identical, cacheable prompt.
             msgs = make_prefill_messages(
-                depth, nonce(rng) if cfg.unique_nonce else None)
+                depth, None if cfg.prefill_cacheable else nonce(rng))
             return await stream_chat(endpoint, model, msgs,
                                      max_tokens=cfg.prefill_max_tokens, temperature=0.0,
                                      top_p=cfg.top_p, top_k=cfg.top_k, seed=cfg.seed,
@@ -280,6 +283,7 @@ async def prefill_sweep(endpoint: str, model: str, cfg: Config, log=print,
             "cached_tokens": [r.cached_tokens for r in ok
                               if r.cached_tokens is not None],
             "batched_runs": sum(1 for r in ok if r.chunk_token_mismatch),
+            "cacheable": cfg.prefill_cacheable,
         })
     return out
 

@@ -278,11 +278,16 @@ def prefill_rows(results: dict) -> list[dict]:
         pt = summarize(d.get("prompt_tokens", []))
         td = summarize(d.get("ttft_ms", []))
         pp = summarize(d.get("pp_tps", []), rate_like=True)
+        shares = [c / p for c, p in zip(d.get("cached_tokens", []),
+                                        d.get("prompt_tokens", [])) if p]
+        sh = summarize(shares)
         rows.append({
             "target_depth": d["target_depth"], "skipped": False,
             "prompt_tokens_med": pt.median, "ttft_p50": td.median,
             "pp_low1": pp.low_1pct, "pp_med": pp.median, "pp_p99": pp.p99,
             "pp_n": pp.n,
+            "cached_share_med": sh.median if sh.n else None,
+            "cacheable": d.get("cacheable", False),
             "pp_tail_ok": enough_samples_for_percentile(pp.n, 99),
         })
     return rows
@@ -435,6 +440,8 @@ def render_markdown(results: dict) -> str:
     if results.get("single_stream"):
         bits.append(f"**passes/cat**: {cfg.get('runs_per_category')}")
     bits.append(f"prefix-cache: {'cold (nonce)' if cfg.get('unique_nonce') else 'warm'}")
+    if not cfg.get("prefill_cacheable", False):
+        bits.append("**prefill**: cold (fresh nonce per pass, independent of the corpus nonce)")
     hits = cache_hits(results)
     if hits:
         bits.append(f"**⚠️ {hits} requests served from the server's prefix cache — "
@@ -578,17 +585,33 @@ def render_markdown(results: dict) -> str:
     if prefill:
         L.append("## Prompt processing (prefill) sweep\n")
         L.append("Prefill throughput = prompt tokens ÷ TTFT, at increasing input depth "
-                 "(tiny decode, cold prefix cache). PP t/s columns: 1% low / median / 99% high.\n")
-        L.append("| target depth | prompt tokens (med) | TTFT p50 (ms) | PP t/s 1% low | PP t/s median | PP t/s 99% high |")
-        L.append("|--:|--:|--:|--:|--:|--:|")
+                 "(tiny decode). PP t/s columns: 1% low / median / 99% high. "
+                 "`prefix-cache hit` is the share of prompt tokens the server served "
+                 "from its prefix cache — a high share means the row times cache "
+                 "lookups, not prompt processing.\n")
+        L.append("| target depth | prompt tokens (med) | TTFT p50 (ms) | PP t/s 1% low | PP t/s median | PP t/s 99% high | prefix-cache hit (med) |")
+        L.append("|--:|--:|--:|--:|--:|--:|--:|")
+        hot: list[tuple[int, float]] = []
         for d in prefill_rows(results):
             if d["skipped"]:
-                L.append(f"| {d['target_depth']} | — | — | — | _skipped_ | — |")
+                L.append(f"| {d['target_depth']} | — | — | — | _skipped_ | — | — |")
                 continue
             pt_med = f"{d['prompt_tokens_med']:.0f}" if d["prompt_tokens_med"] is not None else "—"
+            share = d["cached_share_med"]
+            share_txt = "—" if share is None else f"{share * 100:.0f}%"
+            if share is not None and share >= 0.5 and not d["cacheable"]:
+                hot.append((d["target_depth"], share))
             L.append(f"| {d['target_depth']} | {pt_med} | {_fmt(d['ttft_p50'])} | "
                      f"{_gate(d['pp_low1'], d['pp_tail_ok'])} | {_fmt(d['pp_med'])} | "
-                     f"{_gate(d['pp_p99'], d['pp_tail_ok'])} |")
+                     f"{_gate(d['pp_p99'], d['pp_tail_ok'])} | {share_txt} |")
+        if hot:
+            depths = ", ".join(f"~{d}" for d, _ in hot)
+            L.append(f"\n*⚠️ At {depths} tokens the server reported ≥50% of prompt "
+                     f"tokens as prefix-cache hits: those rows measure cache reuse, "
+                     f"not prompt processing. Each pass should already carry a fresh "
+                     f"nonce (only `--prefill-cacheable` sends a cacheable prompt); "
+                     f"a persistent KV tier (RAM/SSD) can still serve a warm prefix "
+                     f"across passes.*")
         skipped = [str(d["target_depth"]) for d in prefill if d.get("skipped")]
         if skipped:
             ctx = results.get("env", {}).get("max_model_len")

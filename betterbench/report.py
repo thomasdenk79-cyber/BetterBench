@@ -278,8 +278,13 @@ def prefill_rows(results: dict) -> list[dict]:
         pt = summarize(d.get("prompt_tokens", []))
         td = summarize(d.get("ttft_ms", []))
         pp = summarize(d.get("pp_tps", []), rate_like=True)
-        shares = [c / p for c, p in zip(d.get("cached_tokens", []),
-                                        d.get("prompt_tokens", [])) if p]
+        # Prefer the runner's per-run share (aligned by run). For old files that
+        # predate `cached_share`, zip only when both filtered series have the
+        # same length; otherwise leave the share unknown instead of mispairing.
+        shares = d.get("cached_share")
+        if shares is None:
+            ct, pt_list = d.get("cached_tokens", []), d.get("prompt_tokens", [])
+            shares = [c / p for c, p in zip(ct, pt_list) if p] if len(ct) == len(pt_list) else []
         sh = summarize(shares)
         rows.append({
             "target_depth": d["target_depth"], "skipped": False,
@@ -287,7 +292,7 @@ def prefill_rows(results: dict) -> list[dict]:
             "pp_low1": pp.low_1pct, "pp_med": pp.median, "pp_p99": pp.p99,
             "pp_n": pp.n,
             "cached_share_med": sh.median if sh.n else None,
-            "cacheable": d.get("cacheable", False),
+            "cacheable": d.get("cacheable"),   # None = legacy pre-P3 result
             "pp_tail_ok": enough_samples_for_percentile(pp.n, 99),
         })
     return rows
@@ -447,7 +452,14 @@ def render_markdown(results: dict) -> str:
     if results.get("single_stream"):
         bits.append(f"**passes/cat**: {cfg.get('runs_per_category')}")
     bits.append(f"prefix-cache: {'cold (nonce)' if cfg.get('unique_nonce') else 'warm'}")
-    if not cfg.get("prefill_cacheable", False):
+    if cfg.get("prefill_cacheable"):
+        pass   # deliberately warm; the header already says so
+    elif "prefill_cacheable" not in cfg and cfg.get("unique_nonce") is False:
+        # Pre-P3 results with --no-unique-nonce sent byte-identical prefill
+        # prompts: calling them a cold per-pass nonce would be a false claim.
+        bits.append("**prefill**: legacy pre-P3 run (corpus nonce also applied "
+                    "to prefill — prefix-cache hits possible)")
+    else:
         bits.append("**prefill**: cold (fresh nonce per pass, independent of the corpus nonce)")
     hits = cache_hits(results)
     if hits:
@@ -606,7 +618,7 @@ def render_markdown(results: dict) -> str:
             pt_med = f"{d['prompt_tokens_med']:.0f}" if d["prompt_tokens_med"] is not None else "—"
             share = d["cached_share_med"]
             share_txt = "—" if share is None else f"{share * 100:.0f}%"
-            if share is not None and share >= 0.5 and not d["cacheable"]:
+            if share is not None and share >= 0.5 and d["cacheable"] is not True:
                 hot.append((d["target_depth"], share))
             L.append(f"| {d['target_depth']} | {pt_med} | {_fmt(d['ttft_p50'])} | "
                      f"{_gate(d['pp_low1'], d['pp_tail_ok'])} | {_fmt(d['pp_med'])} | "

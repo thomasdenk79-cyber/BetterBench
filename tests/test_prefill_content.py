@@ -101,6 +101,7 @@ def test_a_tiny_depth_still_builds(server):
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("unique,cacheable,distinct_bodies", [
     (True, False, True), (False, False, True), (False, True, False),
+    (True, True, False),
 ])
 def test_the_sweep_reseeds_every_pass_unless_prefill_cacheable(server, monkeypatch,
                                                                unique, cacheable,

@@ -75,3 +75,42 @@ def test_prefill_shows_cached_share_and_warns_on_a_warm_sweep():
                                  "ttft_ms": [400, 420], "pp_tps": [20, 19],
                                  "cached_tokens": [0, 0], "cacheable": False}]}
     assert "measure cache reuse" not in render_markdown(cold)
+
+
+def test_prefill_share_does_not_mispair_missing_cached_values():
+    """cached_tokens can be absent on some runs; never zip it positionally with
+    a different-length prompt_tokens list."""
+    from betterbench.report import prefill_rows
+    rows = prefill_rows({"prefill": [{
+        "target_depth": 8000, "prompt_tokens": [8000, 8000, 8000],
+        "cached_tokens": [7900], "ttft_ms": [40, 41, 42], "pp_tps": [200] * 3,
+    }]})
+    assert rows[0]["cached_share_med"] is None
+    # The runner's aligned per-run share is preferred when present.
+    rows2 = prefill_rows({"prefill": [{
+        "target_depth": 8000, "prompt_tokens": [8000, 8000, 8000],
+        "cached_tokens": [7900], "cached_share": [0.9875],
+        "ttft_ms": [40, 41, 42], "pp_tps": [200] * 3,
+    }]})
+    assert rows2[0]["cached_share_med"] == 0.9875
+
+
+def test_legacy_no_nonce_config_is_not_labelled_cold_per_pass():
+    """Old results with unique_nonce=False and no prefill_cacheable field used
+    identical prefill prompts; the new renderer must say so."""
+    from betterbench.report import render_markdown
+    legacy = render_markdown({"corpus_version": "1",
+                              "config": {"unique_nonce": False},
+                              "prefill": [{"target_depth": 8000,
+                                           "prompt_tokens": [8000, 8000],
+                                           "cached_tokens": [7900, 7900],
+                                           "ttft_ms": [40, 42], "pp_tps": [200, 190]}]})
+    assert "legacy pre-P3 run" in legacy
+    assert "cold (fresh nonce per pass" not in legacy
+    assert "measure cache reuse" in legacy
+    explicit = render_markdown({"corpus_version": "1",
+                                "config": {"unique_nonce": False,
+                                           "prefill_cacheable": False},
+                                "prefill": []})
+    assert "cold (fresh nonce per pass" in explicit
+    assert "legacy pre-P3 run" not in explicit

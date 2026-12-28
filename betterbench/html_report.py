@@ -654,8 +654,8 @@ def _footer(results, env, cfg) -> str:
         bits.append(f"Timing <code>{_esc(str(m.get('timing', '?')))}</code>, "
                     f"tokenization <code>{_esc(str(m.get('tokenization', '?')))}</code> "
                     f"— {_esc(str(m.get('comparability_caveat', '')))}")
-    for w in provenance_warnings(results):
-        bits.append(f"<strong>Provenance warning:</strong> {_esc(w)}.")
+    for warning in provenance_warnings(results):
+        bits.append(f"<strong>Provenance warning:</strong> {_esc(warning)}.")
     if w:
         bits.append(f"Combined-score weights — {_esc(w)}.")
     bits.append("Results are only comparable within a corpus version.")

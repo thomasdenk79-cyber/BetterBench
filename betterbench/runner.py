@@ -283,6 +283,11 @@ async def prefill_sweep(endpoint: str, model: str, cfg: Config, log=print,
                                   if r.tokens_per_update],
             "cached_tokens": [r.cached_tokens for r in ok
                               if r.cached_tokens is not None],
+            # Per-run share, aligned by run rather than by position: cached_tokens
+            # can be absent on individual runs, so zipping the two filtered lists
+            # would pair values from different runs.
+            "cached_share": [r.cached_tokens / r.prompt_tokens for r in ok
+                             if r.prompt_tokens and r.cached_tokens is not None],
             "batched_runs": sum(1 for r in ok if r.chunk_token_mismatch),
             "cacheable": cfg.prefill_cacheable,
             "token_sources": [getattr(r, "token_source", None) or "unknown" for r in ok],

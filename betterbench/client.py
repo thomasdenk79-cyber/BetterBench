@@ -208,6 +208,12 @@ class RunResult:
     tokens_per_update: float | None = None              # completion_tokens / n_deliveries
     chunking: str = "unknown"                           # per_token | batched | unknown
     decode_tps: float | None = None
+    decode_wall_ms: float | None = None     # first-to-last chunk wall, measured
+    # Where the completion token count came from: "server_usage" (the stream's
+    # usage.completion_tokens) or "local_fallback" (chunk count standing in
+    # because the server sent no usage). Recorded per run so an aggregate can
+    # say which runs rest on a guess.
+    token_source: str | None = None
     total_tps: float | None = None
     pp_tps: float | None = None                          # prompt-processing (prefill) t/s
     prompt_tokens: int | None = None
@@ -342,6 +348,9 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
         )
         return res
 
+    res.token_source = ("server_usage"
+                        if isinstance(res.completion_tokens, int)
+                        else "local_fallback")
     res.ttft_ms = (chunk_times[0] - t0) * 1000.0
     # Prompt-processing throughput: prompt tokens / TTFT. TTFT includes a small
     # first-token decode + network term, negligible for large prompts; this is
@@ -375,6 +384,8 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
             res.reasoning_tokens_source = EXACT_REASONING_SOURCE
 
     decode_wall = chunk_times[-1] - chunk_times[0]
+    if decode_wall > 0:
+        res.decode_wall_ms = decode_wall * 1000.0
     if decode_wall > 0 and comp > 1:
         res.decode_tps = (comp - 1) / decode_wall     # first token belongs to TTFT
     total_wall = t_end - t0
@@ -590,3 +601,40 @@ def ping(base_url: str, timeout: float = 3.0, api_key: str | None = None) -> boo
         return ok
     except Exception:
         return False
+
+
+def _get_status(url: str, timeout: float,
+                api_key: str | None) -> int | None:
+    """GET one URL, return the HTTP status or None if unreachable."""
+    u = urllib.parse.urlparse(url)
+    ConnCls = (http.client.HTTPSConnection if u.scheme == "https"
+               else http.client.HTTPConnection)
+    try:
+        conn = ConnCls(u.hostname, u.port or (443 if u.scheme == "https" else 80),
+                       timeout=timeout)
+        conn.request("GET", u.path + (("?" + u.query) if u.query else ""),
+                     headers=_json_headers(api_key))
+        status = conn.getresponse().status
+        conn.close()
+        return status
+    except Exception:
+        return None
+
+
+def probe_endpoint(base_url: str, timeout: float = 5.0,
+                   api_key: str | None = None) -> dict:
+    """Liveness pre-flight that does not abort on a missing /models.
+
+    Order: GET {base}/models (the OpenAI-compatible route), then — because a
+    gateway may 401/404/405 that route while the server itself is healthy —
+    GET {origin}/health at the scheme://host:port root, NOT under the base
+    path. `alive` is True when either answers 200; a False here is a warning,
+    never a hard stop: the measured request is the ground truth.
+    """
+    base = base_url.rstrip("/")
+    models = _get_status(base + "/models", timeout, api_key)
+    u = urllib.parse.urlparse(base)
+    origin = f"{u.scheme}://{u.netloc}"
+    health = _get_status(origin + "/health", timeout, api_key)
+    return {"models": models, "health": health,
+            "alive": models == 200 or health == 200}

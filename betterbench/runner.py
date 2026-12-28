@@ -105,7 +105,9 @@ async def concurrency_sweep(endpoint: str, model: str,
         if ctx_skip:
             out.append({
                 "level": level, "requests": planned, "ok": 0, "wall_s": 0.0,
-                "aggregate_tps": 0.0, "ttft_ms": [], "decode_tps": [],
+                "aggregate_tps": 0.0, "end_to_end_tps": 0.0,
+                "aggregate_decode_tps": None, "decode_wall_s": 0.0,
+                "ttft_ms": [], "decode_tps": [],
                 "tokens_per_update": [], "cached_tokens": [], "batched_runs": 0,
                 "sessions": level, "sessions_ok": 0, "skipped": ctx_skip,
                 "seed_ttft_ms": [], "replay_ttft_ms": [], "replay_hit_pct": [],
@@ -150,11 +152,23 @@ async def concurrency_sweep(endpoint: str, model: str,
         wall = time.perf_counter() - t0
         ok = [r for r in recs if r.ok]
         comp = sum((r.completion_tokens or 0) for r in ok)
+        # Two aggregates, deliberately separate (review R6): the token-weighted
+        # decode rate sum(completion_tokens)/sum(decode_wall) — queueing and
+        # inter-request pauses excluded, comparable across levels — and the
+        # end-to-end wall value comp/wall, which includes them. aggregate_tps
+        # keeps its historical name/value for old readers; end_to_end_tps is
+        # the explicit label.
+        decode_wall_s = sum((getattr(r, "decode_wall_ms", None) or 0.0)
+                            for r in ok) / 1000.0
         row = {
             "level": level,
             "requests": planned if multiturn else len(recs),
             "ok": len(ok), "wall_s": wall,
             "aggregate_tps": (comp / wall) if wall else 0.0,
+            "end_to_end_tps": (comp / wall) if wall else 0.0,
+            "aggregate_decode_tps": (comp / decode_wall_s) if decode_wall_s > 0
+                                    else None,
+            "decode_wall_s": decode_wall_s,
             "ttft_ms": [r.ttft_ms for r in ok if r.ttft_ms],
             "decode_tps": [r.decode_tps for r in ok if r.decode_tps],
             # Per-request gap series would dwarf the rest of the file at this

@@ -286,3 +286,36 @@ def test_unknown_token_source_makes_tokenization_unknown():
     m = build_measurement(results)
     assert m["tokenization"] == "unknown"
     assert m["token_source_runs"] == {"server_usage": 1, "unknown": 1}
+
+
+def test_corpus_temperature_override_reaches_stream_chat(monkeypatch):
+    """basalt-bench-compatible fixtures need per-prompt temperature (0.6 for
+    conv/prose, 0.0 for struct) even when the run config has one temperature."""
+    import asyncio
+    from betterbench import runner
+    from betterbench.client import RunResult
+    from betterbench.config import Config
+    from betterbench.corpus import Prompt
+
+    seen = []
+
+    async def fake(endpoint, model, msgs, **kw):
+        seen.append((kw["max_tokens"], kw["temperature"]))
+        r = RunResult(ok=True, category="x", prompt_id="p", ttft_ms=1.0,
+                      prompt_tokens=10, completion_tokens=1)
+        r.token_source = "server_usage"
+        return r
+
+    monkeypatch.setattr(runner, "stream_chat", fake)
+    prompts = [
+        Prompt("c", "conv", "short", "medium", 1200, [{"role": "user", "content": "a"}], 0.6),
+        Prompt("s", "struct", "short", "long", 8192, [{"role": "user", "content": "b"}], 0.0),
+        Prompt("d", "default", "short", "short", 64, [{"role": "user", "content": "c"}]),
+    ]
+    asyncio.run(runner._one("http://x/v1", "m", prompts[0], Config(temperature=0.7),
+                            __import__("random").Random()))
+    asyncio.run(runner._one("http://x/v1", "m", prompts[1], Config(temperature=0.7),
+                            __import__("random").Random()))
+    asyncio.run(runner._one("http://x/v1", "m", prompts[2], Config(temperature=0.7),
+                            __import__("random").Random()))
+    assert seen == [(1200, 0.6), (8192, 0.0), (64, 0.7)]

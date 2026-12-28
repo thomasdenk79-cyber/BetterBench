@@ -349,8 +349,13 @@ def _finalize(res: RunResult, tl: _Timeline, t0: float, t_end: float,
         )
         return res
 
+    # Provenance must match the token population actually aggregated
+    # (comp = completion_tokens or n_chunks below): a zero-token usage record
+    # with chunks is counted from chunks, i.e. a local fallback.
     res.token_source = ("server_usage"
                         if isinstance(res.completion_tokens, int)
+                        and not isinstance(res.completion_tokens, bool)
+                        and res.completion_tokens > 0
                         else "local_fallback")
     res.ttft_ms = (chunk_times[0] - t0) * 1000.0
     # Prompt-processing throughput: prompt tokens / TTFT. TTFT includes a small

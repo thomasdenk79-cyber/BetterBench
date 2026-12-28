@@ -25,7 +25,8 @@ import numpy as np
 
 from .html_report import _pretty_ts
 from .metrics import paired_compare
-from .report import (temperature_by_category, temperature_overrides,prefill_cache_state, combined_score, concurrency_rows, phases_present,
+from .report import (temperature_by_category,
+                     temperature_overrides,prefill_cache_state, combined_score, concurrency_rows, phases_present,
                      prefill_rows, report_is_batched, single_rows)
 
 
@@ -144,7 +145,7 @@ def run_manifest(e: RunEntry) -> dict:
     if res.get("prefill"):
         chips.append({"warm": "prefill: warm (deliberately cacheable)",
                       "cold": "prefill: cold (fresh nonce per pass)",
-                      "legacy": "prefill: legacy pre-P3 (warmth not provable)"
+                      "legacy": "prefill: legacy (warmth not provable)"
                       }[prefill_cache_state(cfg)])
     if cfg.get("concurrency_multiturn"):
         chips.append("multiturn concurrency")

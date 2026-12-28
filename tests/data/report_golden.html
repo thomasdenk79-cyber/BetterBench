@@ -332,6 +332,7 @@
 <tr><td>8</td><td>7/8</td><td>733.9</td><td>—</td><td>310.0</td><td>323.7<span class="thin" title="under-sampled percentile — see the note below the tables">†</span></td><td>91.7</td><td><svg class="spark" viewBox="0 0 96 14" width="96" height="14" role="img" aria-label="3 requests: min 90.2, median 91.7, max 93.5 t/s"><title>3 requests: min 90.2, median 91.7, max 93.5 t/s</title><line class="sp-track" x1="6.3" x2="15.2" y1="7" y2="7"/><circle class="sp-dot" cx="6.3" cy="7" r="1.9"/><circle class="sp-dot" cx="10.4" cy="7" r="1.9"/><circle class="sp-dot" cx="15.2" cy="7" r="1.9"/><line class="sp-med" x1="10.4" x2="10.4" y1="1.5" y2="12.5"/></svg></td></tr>
         </tbody>
       </table>
+<p><em>decode t/s (weighted) = token-weighted decode, Σ(tokens−1)/Σ(decode wall) over eligible runs; end-to-end t/s divides all completed tokens by the level wall time.</em></p>
       <table>
         <caption>Prefill sweep · cold prefix cache</caption>
         <thead><tr><th>target depth</th><th>prompt tok med</th><th>TTFT p50</th><th>PP 1% low</th><th>PP median</th><th>PP 99% high</th><th>spread</th><th>prefix-cache hit (med)</th></tr></thead>

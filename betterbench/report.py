@@ -72,7 +72,7 @@ def _collect(recs: list[dict]):
     ttft = [r["ttft_ms"] for r in ok if r.get("ttft_ms")]
     dtps = [r["decode_tps"] for r in ok if r.get("decode_tps")]
     gaps = [x for r in ok for x in run_delivery_gaps(r)]
-    comp = [r.get("completion_tokens") or 0 for r in ok]
+    comp = [(r.get("completion_tokens") or r.get("n_chunks") or 0) for r in ok]
     chunks = [run_deliveries(r) for r in ok]
     batched = sum(1 for r in ok if run_is_batched(r))
     return ttft, dtps, gaps, comp, chunks, batched
@@ -282,8 +282,9 @@ def temperature_overrides(results: dict, cfg: dict) -> list[float]:
                     for recs in results.get("single_stream", {}).values()
                     for r in recs if r.get("temperature") is not None})
     run_temp = 0.0 if cfg.get("greedy") else cfg.get("temperature")
-    if run_temp is not None and set(temps) <= {float(run_temp)}:
-        return []
+    if run_temp is not None:
+        # The inherited run temperature is not an override.
+        temps = [t for t in temps if t != float(run_temp)]
     return temps
 
 
@@ -302,9 +303,9 @@ def temperature_by_category(results: dict) -> dict[str, list[float]]:
 
 def prefill_cache_state(cfg: dict) -> str:
     """'warm' | 'cold' | 'legacy': how a prefill sweep was sent, based only on
-    what the envelope proves. Pre-P3 runs had no `prefill_cacheable` field and
-    followed `unique_nonce`; nonce=True already meant a fresh nonce per pass,
-    so those runs are cold, not legacy."""
+    what the envelope proves. Envelopes predating the `prefill_cacheable`
+    field followed `unique_nonce`; nonce=True already meant a fresh nonce
+    per pass, so those runs are cold, not legacy."""
     if cfg.get("prefill_cacheable"):
         return "warm"
     if "prefill_cacheable" in cfg:
@@ -336,7 +337,7 @@ def prefill_rows(results: dict) -> list[dict]:
             "pp_low1": pp.low_1pct, "pp_med": pp.median, "pp_p99": pp.p99,
             "pp_n": pp.n,
             "cached_share_med": sh.median if sh.n else None,
-            "cacheable": d.get("cacheable"),   # None = legacy pre-P3 result
+            "cacheable": d.get("cacheable"),   # None = legacy result (field absent)
             "pp_tail_ok": enough_samples_for_percentile(pp.n, 99),
         })
     return rows
@@ -426,7 +427,7 @@ def cache_hits(results: dict) -> int:
 
 
 def build_measurement(results: dict) -> dict:
-    """The mandatory measurement block (review R5/R6): what was timed, where
+    """The mandatory measurement block: what was timed, where
     token counts came from, and what that makes the numbers comparable to.
     Written into results.json by the CLI; renderers read it, never recompute."""
     counts: dict[str, int] = {}
@@ -554,7 +555,7 @@ def render_markdown(results: dict) -> str:
                         "reuse is the measurement target)")
         elif state == "legacy":
             # Warmth is not provable and "cold" would be a false claim.
-            bits.append("**prefill**: legacy pre-P3 run (warmth not provable; with "
+            bits.append("**prefill**: legacy run (warmth not provable; with "
                         "unique_nonce=false or absent the corpus nonce also applied "
                         "to prefill — prefix-cache hits possible)")
         else:
@@ -702,7 +703,10 @@ def render_markdown(results: dict) -> str:
                          f"{c['end_to_end_tps']:.1f} | {_fmt(c['aggregate_decode_tps'])} | "
                          f"{_fmt(c['ttft_p50'])} | "
                          f"{_gate(c['ttft_p99'], c['ttft_p99_ok'])} | {_fmt(c['decode_med'])} |")
-        L.append("")
+        L.append("*decode t/s (wght)* = token-weighted decode, "
+                 "Σ(tokens−1)/Σ(decode wall) over eligible runs (same definition "
+                 "as single-stream decode (wght)); *end-to-end t/s* divides all "
+                 "completed tokens by the level's wall time.\n")
 
     prefill = results.get("prefill", [])
     if prefill:

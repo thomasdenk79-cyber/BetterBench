@@ -16,7 +16,7 @@ import statistics
 from datetime import datetime
 
 from . import __version__
-from .report import (temperature_overrides,DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
+from .report import (temperature_overrides, DEFAULT_PHASES, PHASE_SECTIONS, cache_hits, cache_rows,
                      combined_score, concurrency_rows, has_reasoning_evidence,
                      phases_present, prefill_cache_state, prefill_rows,
                      provenance_warnings, reasoning_rows, report_is_batched,
@@ -85,7 +85,7 @@ def _header(results, cfg, env, data=None) -> str:
         state = prefill_cache_state(cfg)
         pre = {"warm": "prefill: warm (deliberately cacheable)",
                "cold": "prefill: cold (fresh nonce per pass)",
-               "legacy": "prefill: legacy pre-P3 (warmth not provable)"}[state]
+               "legacy": "prefill: legacy (warmth not provable)"}[state]
         chips.append(_chip(_esc(pre)))
     if cfg.get("greedy") or cfg.get("temperature") is not None:
         chips.insert(2, _chip(_esc(sampling)))
@@ -390,6 +390,9 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
                   f"{c['replay_hit_med'] * 100:.0f}%" if c["replay_hit_med"] is not None else "—",
                   _fmt(c["decode_med"]), _spread(cp, cdom, what="requests")]
                  for c, cp in zip(conc, cpass)]))
+            out.append("<p><em>decode t/s (weighted) = token-weighted decode, "
+                       "Σ(tokens−1)/Σ(decode wall) over eligible runs; end-to-end "
+                       "t/s divides all completed tokens by the level wall time.</em></p>")
         else:
             out.append(_table(
                 "Concurrency sweep",
@@ -400,6 +403,9 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
                   _fmt(c["ttft_p50"]), _gate(c["ttft_p99"], c["ttft_p99_ok"]),
                   _fmt(c["decode_med"]), _spread(cp, cdom, what="requests")]
                  for c, cp in zip(conc, cpass)]))
+            out.append("<p><em>decode t/s (weighted) = token-weighted decode, "
+                       "Σ(tokens−1)/Σ(decode wall) over eligible runs; end-to-end "
+                       "t/s divides all completed tokens by the level wall time.</em></p>")
     out += _reasoning_table(rrows)
     if pre:
         body = []
@@ -416,7 +422,7 @@ def _tables(rows, conc, pre, env, batched=False, rrows=(), passes=None,
                              _spread(pp, pdom, 0, what="samples"),
                              f"{share * 100:.0f}%" if share is not None else "—"])
         pre_title = {"warm": "Prefill sweep · warm (deliberately cacheable)",
-                     "legacy": "Prefill sweep · legacy pre-P3 (warmth not provable)",
+                     "legacy": "Prefill sweep · legacy (warmth not provable)",
                      "cold": "Prefill sweep · cold prefix cache"}[prefill_cache_state(cfg)]
         _hot = [d for d in pre if not d.get("skipped")
                 and d.get("cached_share_med") is not None

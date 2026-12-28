@@ -38,6 +38,7 @@ def validate_results(results) -> list[str]:
             issues.append(f"missing required top-level key: {key}")
     if not isinstance(results.get("schema"), int) or results.get("schema", 0) < 1:
         issues.append("schema must be an integer >= 1")
+    schema_no = results.get("schema") if isinstance(results.get("schema"), int) else 0
     env = results.get("env")
     if isinstance(env, dict):
         for key in _REQUIRED_ENV:
@@ -52,14 +53,16 @@ def validate_results(results) -> list[str]:
         ch = env.get("corpus_hash")
         if ch is None:
             issues.append("env.corpus_hash missing")
-        elif not SHA256_HEX.match(str(ch)):
+        elif schema_no >= 3 and not SHA256_HEX.match(str(ch)):
+            # 64-hex content hash is a schema-3 requirement; schema <=2
+            # envelopes carry short legacy digests and stay valid.
             issues.append(f"env.corpus_hash is not a full 64-hex SHA-256: {ch!r}")
     elif "env" in results:
         issues.append("env must be an object")
     m = results.get("measurement")
     if m is None:
-        if isinstance(results.get("schema"), int) and results["schema"] >= 2:
-            issues.append("measurement block missing on a schema>=2 run — "
+        if schema_no >= 3:
+            issues.append("measurement block missing on a schema>=3 run — "
                           "timing provenance not recorded")
     elif not isinstance(m, dict):
         issues.append("measurement must be an object")

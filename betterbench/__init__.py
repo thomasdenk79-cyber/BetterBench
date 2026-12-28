@@ -2,4 +2,4 @@
 
 __version__ = "26.12.2.2"
 CORPUS_VERSION = "1.0"
-RESULTS_SCHEMA = 2
+RESULTS_SCHEMA = 3

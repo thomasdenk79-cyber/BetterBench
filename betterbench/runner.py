@@ -171,7 +171,7 @@ async def concurrency_sweep(endpoint: str, model: str,
         _elig = [r for r in ok if (getattr(r, "decode_wall_ms", None) or 0.0) > 0
                  and _effective_tokens(r) > 1]
         comp_decode = sum(_effective_tokens(r) - 1 for r in _elig)
-        # Two aggregates, deliberately separate (review R6): the token-weighted
+        # Two aggregates, deliberately separate: the token-weighted
         # decode rate sum((tokens-1))/sum(decode_wall) over eligible runs —
         # queueing and inter-request pauses excluded, comparable across levels —
         # and the end-to-end wall value comp/wall, which includes them. aggregate_tps

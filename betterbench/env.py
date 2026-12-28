@@ -55,14 +55,14 @@ def git_revision() -> str | None:
         here = Path(__file__).resolve().parent
         out = subprocess.run(["git", "-C", str(here), "rev-parse", "HEAD"],
                              capture_output=True, text=True, timeout=5)
-        rev = out.stdout.strip()
+        rev = out.stdout.strip() if out.returncode == 0 else ""
         if not rev:
             return None
         # Uncommitted changes are not the recorded commit: mark the tree dirty
         # instead of silently attributing a modified tree to the clean SHA.
         dirty = subprocess.run(["git", "-C", str(here), "status", "--porcelain"],
                                capture_output=True, text=True, timeout=5)
-        if dirty.stdout.strip():
+        if dirty.returncode == 0 and dirty.stdout.strip():
             rev += "-dirty"
         return rev
     except Exception:

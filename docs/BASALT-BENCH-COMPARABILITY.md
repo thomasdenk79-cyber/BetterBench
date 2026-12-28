@@ -8,7 +8,7 @@ the OpenAI chat API so that their timings can be compared directly with
 | Category | Prompt | max_tokens | temperature |
 |---|---|---:|---:|
 | conv | Explain how a B-tree differs from an LSM tree, with a worked example of each. About 600 words. | 1200 | 0.6 |
-| struct | JSON array describing eight realistic software deployment checks (`check`, `purpose`, `expected`, `failure_action`) | 8192 | 0.0 |
+| struct | Return a JSON array describing eight realistic software deployment checks. Each object must contain check, purpose, expected, and failure_action fields. Return valid JSON only. | 8192 | 0.0 |
 | prose | Write an essay on the Odyssey. | 1200 | 0.6 |
 
 Per-prompt `temperature` is a corpus field (`Prompt.temperature`) and overrides

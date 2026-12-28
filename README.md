@@ -191,7 +191,9 @@ it was computed over. A run cut off before `</think>` is recorded as `unknown`, 
 answer.
 
 **Prompt-processing (prefill) sweep** — prefill throughput (prompt tokens ÷ TTFT) at
-increasing input depth (2K → 64K), with a cold prefix cache and tiny decode, so you see how
+increasing input depth (2K → 64K), with a cold prefix cache by default (each pass carries a
+fresh nonce; `--prefill-cacheable` deliberately sends the identical prompt to measure
+warm-cache reuse instead) and tiny decode, so you see how
 prompt processing scales for long-context / RAG / big-file workloads. This sweep is the only
 place BetterBench reports prefill throughput: on the short prompts of the single-stream
 corpus, TTFT is mostly fixed per-request overhead rather than prefill work, so a per-category

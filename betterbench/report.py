@@ -422,8 +422,15 @@ def build_measurement(results: dict) -> dict:
                     counts[ts] = counts.get(ts, 0) + 1
             else:
                 # A measured legacy row without provenance is unknown, never
-                # silently absorbed into a known headline.
-                counts["unknown"] = counts.get("unknown", 0) + 1
+                # silently absorbed into a known headline. Count runs, not
+                # rows: a legacy row with 48 successful requests is 48 unknown
+                # runs, and a row with zero successful runs adds nothing.
+                if key == "prefill":
+                    runs = len(row.get("prompt_tokens") or [])
+                else:
+                    runs = int(row.get("ok") or 0)
+                if runs:
+                    counts["unknown"] = counts.get("unknown", 0) + runs
     if not counts:
         tokenization = "unknown"
     elif set(counts) == {"server_usage"}:

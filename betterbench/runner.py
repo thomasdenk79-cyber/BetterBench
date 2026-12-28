@@ -161,6 +161,11 @@ async def concurrency_sweep(endpoint: str, model: str,
         wall = time.perf_counter() - t0
         ok = [r for r in recs if r.ok]
         comp = sum(_effective_tokens(r) for r in ok)
+        # Numerator and denominator of the weighted decode rate must cover the
+        # same runs: a run without decode_wall_ms contributes neither its
+        # tokens nor its time.
+        comp_decode = sum(_effective_tokens(r) for r in ok
+                          if (getattr(r, "decode_wall_ms", None) or 0.0) > 0)
         # Two aggregates, deliberately separate (review R6): the token-weighted
         # decode rate sum(completion_tokens)/sum(decode_wall) — queueing and
         # inter-request pauses excluded, comparable across levels — and the
@@ -175,8 +180,9 @@ async def concurrency_sweep(endpoint: str, model: str,
             "ok": len(ok), "wall_s": wall,
             "aggregate_tps": (comp / wall) if wall else 0.0,
             "end_to_end_tps": (comp / wall) if wall else 0.0,
-            "aggregate_decode_tps": (comp / decode_wall_s) if decode_wall_s > 0
+            "aggregate_decode_tps": (comp_decode / decode_wall_s) if decode_wall_s > 0
                                     else None,
+            "decode_tokens": comp_decode,
             "decode_wall_s": decode_wall_s,
             "ttft_ms": [r.ttft_ms for r in ok if r.ttft_ms],
             "decode_tps": [r.decode_tps for r in ok if r.decode_tps],
@@ -327,7 +333,9 @@ async def paired_ab(endpoint_a: str, endpoint_b: str, model: str,
         # are not.
         key = api_key_a if ep == endpoint_a else api_key_b
         r = await stream_chat(ep, model, msgs, max_tokens=p.max_tokens,
-                             temperature=cfg.effective_temp(), top_p=cfg.top_p,
+                             temperature=(p.temperature if p.temperature is not None
+                                          else cfg.effective_temp()),
+                             top_p=cfg.top_p,
                              top_k=cfg.top_k, seed=cfg.seed, timeout=cfg.timeout_s,
                              api_key=key, extra_body=_extra_body(cfg))
         if not r.ok:

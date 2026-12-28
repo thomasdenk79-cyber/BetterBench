@@ -325,9 +325,19 @@ def test_legacy_sweep_rows_without_token_sources_count_as_unknown():
     """Measured legacy rows without provenance must not disappear from the
     measurement block; they make the headline unknown."""
     results = {"single_stream": {"chat": [{"ok": True, "token_source": "server_usage"}]},
-               "prefill": [{"target_depth": 8000, "pp_tps": [20]}]}
+               "prefill": [{"target_depth": 8000, "prompt_tokens": [8000, 8000],
+                            "pp_tps": [20, 20]}]}
     m = build_measurement(results)
-    assert m["token_source_runs"].get("unknown") == 1
+    # Runs, not rows: two legacy prefill runs are two unknown runs.
+    assert m["token_source_runs"].get("unknown") == 2
+    assert m["tokenization"] == "unknown"
+
+
+def test_legacy_concurrency_counts_ok_runs_and_ignores_empty_levels():
+    results = {"concurrency": [{"level": 1, "ok": 48},
+                               {"level": 2, "ok": 0}]}
+    m = build_measurement(results)
+    assert m["token_source_runs"].get("unknown") == 48
     assert m["tokenization"] == "unknown"
 
 
@@ -343,3 +353,31 @@ def test_fallback_runs_keep_chunk_tokens_in_weighted_decode():
     ]
     row = _category_row("chat", recs)
     assert row["decode_weighted"] == 100.0, row["decode_weighted"]
+
+
+def test_paired_ab_uses_per_prompt_temperature(monkeypatch):
+    """The A/B path must honour Prompt.temperature like _one() does."""
+    import asyncio
+    from betterbench import runner
+    from betterbench.client import RunResult
+    from betterbench.config import Config
+    from betterbench.corpus import Prompt
+
+    seen = []
+
+    async def fake(endpoint, model, msgs, **kw):
+        seen.append(kw["temperature"])
+        r = RunResult(ok=True, category="x", prompt_id="p", ttft_ms=1.0,
+                      prompt_tokens=10, completion_tokens=10,
+                      decode_tps=10.0)
+        r.token_source = "server_usage"
+        return r
+
+    monkeypatch.setattr(runner, "stream_chat", fake)
+    corpus = {"conv": [Prompt("c", "conv", "short", "medium", 1200,
+                              [{"role": "user", "content": "a"}], 0.6)],
+              "struct": [Prompt("s", "struct", "short", "long", 8192,
+                                [{"role": "user", "content": "b"}], 0.0)]}
+    asyncio.run(runner.paired_ab("http://a/v1", "http://b/v1", "m", corpus,
+                                 Config(temperature=0.7), log=lambda *a: None))
+    assert seen == [0.6, 0.6, 0.0, 0.0] or set(seen) == {0.0, 0.6}, seen
